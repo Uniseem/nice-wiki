@@ -4,2937 +4,647 @@
   "title": "知识入库与混合检索",
   "type": "object",
   "$defs": {
-    "IndexConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "configId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "配置ID"
-        },
-        "version": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "CAS版本"
-        },
-        "enabled": {
-          "type": "boolean",
-          "description": "入库启用"
-        },
-        "embeddingProfileId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "嵌入档位"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "不可变空间"
-        },
-        "chunkTokens": {
-          "type": "integer",
-          "minimum": 128,
-          "maximum": 1024,
-          "description": "默认512范围128..1024",
-          "default": 512
-        },
-        "overlapTokens": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 128,
-          "description": "默认64范围0..128",
-          "default": 64
-        },
-        "language": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "BCP47源语言"
-        },
-        "rerankProfileId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "兼容可选QA费用类别的原生rerank档位；未配置时按可信QA类别真实fast/chat重排，不能用background档位改记费用"
-        }
-      },
-      "required": [
-        "configId",
-        "version",
-        "enabled",
-        "embeddingProfileId",
-        "space",
-        "chunkTokens",
-        "overlapTokens",
-        "language"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "IndexBuild": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建ID"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "发布引用"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "嵌入空间"
-        },
-        "state": {
-          "type": "string",
-          "enum": [
-            "queued",
-            "fetching",
-            "extracting",
-            "chunking",
-            "embedding",
-            "validating",
-            "active",
-            "cancelled",
-            "failed",
-            "superseded"
-          ],
-          "description": "构建状态"
-        },
-        "generation": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "staging代数"
-        },
-        "completedChunks": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "完成数量"
-        },
-        "totalChunks": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "总数"
-        },
-        "failureCode": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "安全错误码"
-        }
-      },
-      "required": [
-        "buildId",
-        "document",
-        "space",
-        "state",
-        "generation",
-        "completedChunks",
-        "totalChunks"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "Chunk": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "chunkId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "分块ID"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "权威来源"
-        },
-        "block": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BlockRef",
-          "description": "源块"
-        },
-        "ordinal": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "文内序号"
-        },
-        "chunkHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "规范文本hash"
-        },
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "仅内部检索正文"
-        },
-        "tokenCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "分块token"
-        },
-        "byteStart": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "源UTF8起点"
-        },
-        "byteEnd": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "排他终点"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "资源派生来源"
-        },
-        "sourceOffsets": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "maxItems": 65536,
-          "description": "与text的每个UTF-8字节等长；值是本源块原始UTF-8字节起点，单调且处于byteStart..byteEnd"
-        },
-        "sourcePath": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8192,
-          "description": "新片段的真实content叶或不可变提取文本路径；缺失兼容旧整块映射，含asset时sourceOffsets映射该提取原文本，不伪装为人工正文"
-        },
-        "contextPrefix": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096,
-          "description": "机器派生背景，仅检索使用，不当作人工引文或改原偏移"
-        },
-        "contextVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "整篇源/任务记忆/模型声明的固定机器背景版本"
-        },
-        "embeddingTokenCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4194304,
-          "description": "contextPrefix+换行+原text经固定空间真实BPE的完整token计数，原tokenCount仍指源片段"
-        },
-        "contextModelSnapshotHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "MG真正resultAttemptId指向的opaque模型快照证明；不从attempt.state猜"
-        }
-      },
-      "required": [
-        "chunkId",
-        "document",
-        "block",
-        "ordinal",
-        "chunkHash",
-        "text",
-        "tokenCount",
-        "byteStart",
-        "byteEnd",
-        "sourceOffsets"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "Candidate": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "chunk": {
-          "$ref": "#/$defs/Chunk",
-          "description": "分块"
-        },
-        "lexicalRank": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "词项名次0为缺失"
-        },
-        "vectorRank": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "向量名次0为缺失"
-        },
-        "score": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "RRF分数",
-          "format": "double"
-        },
-        "visibilityRevision": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "权威可见性代数"
-        }
-      },
-      "required": [
-        "chunk",
-        "lexicalRank",
-        "vectorRank",
-        "score",
-        "visibilityRevision"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SearchResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "可引用材料"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "所用空间"
-        },
-        "indexVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "所有active版本摘要"
-        },
-        "degraded": {
-          "type": "boolean",
-          "description": "是否词项降级"
-        },
-        "truncated": {
-          "type": "boolean",
-          "description": "预算是否截断"
-        }
-      },
-      "required": [
-        "candidates",
-        "space",
-        "indexVersionHash",
-        "degraded",
-        "truncated"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "Extraction": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extractionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "提取ID"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "资源引用"
-        },
-        "extractorVersion": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "提取器版本"
-        },
-        "state": {
-          "type": "string",
-          "enum": [
-            "queued",
-            "running",
-            "ready",
-            "unsupported",
-            "failed"
-          ],
-          "description": "状态"
-        },
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8388608,
-          "description": "内部文本"
-        },
-        "contentHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "提取文本摘要"
-        },
-        "pageCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "页数或帧数"
-        },
-        "sourceBlock": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BlockRef",
-          "description": "平台视频无视频asset，保留实际原块，禁止poster冒视频"
-        },
-        "modelSnapshotHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        }
-      },
-      "required": [
-        "extractionId",
-        "extractorVersion",
-        "state",
-        "pageCount"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "BuildProgress": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建ID"
-        },
-        "state": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "构建状态"
-        },
-        "completed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "完成单元"
-        },
-        "total": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "总单元"
-        },
-        "sequence": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "事件序号"
-        }
-      },
-      "required": [
-        "buildId",
-        "state",
-        "completed",
-        "total",
-        "sequence"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "GatewayMessage": {
-      "$ref": "../../model-gateway/contracts/types.json#/$defs/GatewayMessage"
-    },
-    "QueryEmbedding": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "queryHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "规范基准查询"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "完整空间"
-        },
-        "vector": {
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "minItems": 1,
-          "maxItems": 65536,
-          "description": "向量"
-        },
-        "vectorHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "向量摘要"
-        },
-        "invocationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "原MG调用"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "代际"
-        }
-      },
-      "required": [
-        "queryHash",
-        "space",
-        "vector",
-        "vectorHash",
-        "invocationId",
-        "dataEpoch"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "QuestionPlan": {
-      "$ref": "../../qa/contracts/types.json#/$defs/QuestionPlan"
-    },
-    "Identifier": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-    },
-    "Revision": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-    },
-    "Hash": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-    },
-    "Timestamp": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
-    },
-    "Money": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Money"
-    },
-    "CostClass": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/CostClass"
-    },
-    "AuthContext": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/AuthContext"
-    },
-    "Actor": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Actor"
-    },
-    "OperationContext": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/OperationContext"
-    },
-    "ErrorCode": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/ErrorCode"
-    },
-    "FieldIssue": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/FieldIssue"
-    },
-    "Problem": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Problem"
-    },
-    "Error": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/Error"
-    },
-    "PageRequest": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PageRequest"
-    },
-    "PageInfo": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PageInfo"
-    },
-    "PublishedRevisionRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-    },
-    "DocRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/DocRef"
-    },
-    "BlockRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/BlockRef"
-    },
-    "PublicationValidation": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/PublicationValidation"
-    },
-    "ObjectRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/ObjectRef"
-    },
-    "AssetRef": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef"
-    },
-    "MemoryContext": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/MemoryContext"
-    },
-    "EmbeddingSpace": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace"
-    },
     "AdmissionPermit": {
       "$ref": "../../../contracts/common.schema.json#/$defs/AdmissionPermit"
     },
-    "AcceptedJob": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/AcceptedJob"
+    "ReadJobRecoveryInput": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryRequest"
     },
-    "HealthStatus": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/HealthStatus",
-      "description": "公共健康DTO"
+    "ReadJobRecoveryResult": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryResult"
     },
-    "EventEnvelope": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope"
-    },
-    "ServiceDependencies": {
+    "DocumentIndexEntry": {
       "type": "object",
       "additionalProperties": false,
+      "description": "文档索引视图里的一个选项：一篇文档或一个折叠后的分区",
       "properties": {
-        "serviceId": {
+        "kind": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 65536
+          "enum": [
+            "document",
+            "section"
+          ],
+          "description": "文档或分区"
         },
-        "dataDirectory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536
-        },
-        "clock": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536
-        },
-        "httpClient": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536
-        }
-      },
-      "required": [
-        "serviceId",
-        "dataDirectory",
-        "clock",
-        "httpClient"
-      ],
-      "x-internal": true,
-      "description": "运行依赖容器；clock/httpClient是构造时注入的接口引用标识，禁止序列化到HTTP。"
-    },
-    "LoadRuntimeInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "dataDirectory": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "私有目录"
-        },
-        "serviceId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "服务身份"
-        }
-      },
-      "required": [
-        "dataDirectory",
-        "serviceId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "LoadRuntimeResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "ready": {
-          "type": "boolean",
-          "description": "就绪"
-        },
-        "activeGeneration": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "已载入代数"
-        }
-      },
-      "required": [
-        "ready",
-        "activeGeneration"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "PutIndexConfigInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig",
-          "description": "新配置"
-        },
-        "expectedVersion": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "旧版本"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "幂等键"
-        }
-      },
-      "required": [
-        "config",
-        "expectedVersion",
-        "idempotencyKey"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "PutIndexConfigResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig",
-          "description": "新版本"
-        }
-      },
-      "required": [
-        "config"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "HandlePublicationInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "eventId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "事件ID"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "发布引用"
-        },
-        "event": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
-          "description": "公共订阅边界按生产schema校验的原始可信信封，禁止重构替代事件"
-        }
-      },
-      "required": [
-        "eventId",
-        "document",
-        "event"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "HandlePublicationResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "accepted": {
-          "type": "boolean",
-          "description": "已消费"
-        },
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "创建构建"
-        }
-      },
-      "required": [
-        "accepted"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateBuildInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "发布引用"
-        },
-        "force": {
-          "type": "boolean",
-          "description": "是否同revision重建"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "幂等键"
-        }
-      },
-      "required": [
-        "document",
-        "force",
-        "idempotencyKey"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateBuildResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "build": {
-          "$ref": "#/$defs/IndexBuild",
-          "description": "queued构建"
-        }
-      },
-      "required": [
-        "build"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "FetchPublishedSourceInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "FetchPublishedSourceResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "已确认引用"
-        },
-        "source": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 16777216,
-          "description": "完整canonical DocumentBody JSON UTF8，字节硬上限16MiB，保留全树稳定ID/属性/块边界，不是扁平纯文本"
-        },
-        "contentHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "正文hash"
-        }
-      },
-      "required": [
-        "document",
-        "source",
-        "contentHash"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ListExtractableAssetsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "来源"
-        },
-        "source": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 16777216,
-          "description": "完整canonical DocumentBody JSON UTF8，字节硬上限16MiB，保留全树稳定ID/属性/块边界，不是扁平纯文本"
-        }
-      },
-      "required": [
-        "document",
-        "source"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ListExtractableAssetsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "assets": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef"
-          },
-          "maxItems": 100,
-          "description": "去重可提取资源"
-        },
-        "sources": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/AssetSource"
-          },
-          "maxItems": 50000,
-          "description": "每个真实原块来源，允许同资源在不同块多次出现；assets字段去重"
-        },
-        "unsupportedAssets": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef"
-          },
-          "maxItems": 100,
-          "description": "授权读取但类型或大小不支持的精确内容引用，不伪造空提取成功"
-        }
-      },
-      "required": [
-        "assets",
-        "sources",
-        "unsupportedAssets"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateExtractionInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "资源"
-        },
-        "extractorVersion": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "提取版本"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "幂等键"
-        },
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "source": {
-          "$ref": "#/$defs/AssetSource"
-        }
-      },
-      "required": [
-        "asset",
-        "extractorVersion",
-        "idempotencyKey",
-        "buildId",
-        "leaseId",
-        "source"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateExtractionResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extraction": {
-          "$ref": "#/$defs/Extraction",
-          "description": "提取状态"
-        }
-      },
-      "required": [
-        "extraction"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ExtractPdfTextInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extractionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "提取"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "PDF"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        },
-        "source": {
-          "$ref": "#/$defs/AssetSource"
-        }
-      },
-      "required": [
-        "extractionId",
-        "asset",
-        "leaseId",
-        "source"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ExtractPdfTextResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extraction": {
-          "$ref": "#/$defs/Extraction",
-          "description": "ready或unsupported"
-        },
-        "pages": {
-          "type": "array",
-          "maxItems": 500,
-          "items": {
-            "$ref": "#/$defs/PDFPage"
-          }
-        }
-      },
-      "required": [
-        "extraction",
-        "pages"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ExtractImageDescriptionInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extractionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "提取"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "图片"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        },
-        "source": {
-          "$ref": "#/$defs/AssetSource"
-        },
-        "memory": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/MemoryContext"
-        }
-      },
-      "required": [
-        "extractionId",
-        "asset",
-        "leaseId",
-        "source",
-        "memory"
-      ],
-      "description": "内部原批准视觉任务；档位由CreateExtraction冻结真实计划，不接受另一个未经冻结的profileId；source/memory完整精确"
-    },
-    "ExtractImageDescriptionResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extraction": {
-          "$ref": "#/$defs/Extraction",
-          "description": "视觉描述"
-        }
-      },
-      "required": [
-        "extraction"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ExtractVideoMetadataInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extractionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-        },
-        "source": {
-          "type": "string",
-          "maxLength": 16777216
-        },
-        "blockId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        }
-      },
-      "required": [
-        "extractionId",
-        "document",
-        "source",
-        "blockId"
-      ]
-    },
-    "ExtractVideoMetadataResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extraction": {
-          "$ref": "#/$defs/Extraction",
-          "description": "元数据提取"
-        },
-        "metadata": {
-          "$ref": "#/$defs/VideoMetadata"
-        },
-        "transcriptState": {
-          "const": "unsupported",
-          "description": "当前视频schema没有字幕，不自动转写，不以metadata ready冒充transcript ready"
-        }
-      },
-      "required": [
-        "extraction",
-        "metadata",
-        "transcriptState"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "NormalizeSourceInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "source": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8388608,
-          "description": "完整真实原文：content叶仍由来源入口限制1Mi Unicode字符/4MiB；机器原页或描述UTF8硬上限8MiB。返回单规范片段仍1Mi字符/4MiB，不把整个大页一次交BPE"
-        },
-        "preprocessingVersion": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "固定预处理版本"
-        },
-        "startByte": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 8388608,
-          "description": "兼容可选；前次返回的原UTF8稳定NFKC边界，省略从0开始，不接受任意字节游标"
-        }
-      },
-      "required": [
-        "source",
-        "preprocessingVersion"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "NormalizeSourceResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "normalized": {
-          "type": "string",
-          "minLength": 0,
-          "maxLength": 1048576,
-          "description": "有界规范片段：最多1Mi Unicode字符及4MiB UTF8；EOF游标可返回空串"
-        },
-        "sourceOffsets": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "maxItems": 4194304,
-          "description": "规范UTF8到源偏移"
-        },
-        "sourceStartByte": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 8388608,
-          "description": "该片段在原叶UTF8的起点"
-        },
-        "sourceByteEnd": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 8388608,
-          "description": "本次消耗原叶UTF8排他终点"
-        },
-        "nextByte": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 8388608,
-          "description": "仍有内容时的真实稳定NFKC源边界，缺失表示已读尽"
-        }
-      },
-      "required": [
-        "normalized",
-        "sourceOffsets",
-        "sourceStartByte",
-        "sourceByteEnd"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SplitChunksInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "来源"
-        },
-        "chunkTokens": {
-          "type": "integer",
-          "minimum": 128,
-          "maximum": 1024,
-          "description": "块预算",
-          "default": 512
-        },
-        "overlapTokens": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 128,
-          "description": "重叠预算",
-          "default": 64
-        },
-        "blocks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/SourceBlock"
-          },
-          "maxItems": 256
-        },
-        "cursor": {
-          "$ref": "#/$defs/SplitCursor",
-          "description": "兼容可选；上批真实游标，缺失从首片/首token/ordinal0开始"
-        }
-      },
-      "required": [
-        "buildId",
-        "document",
-        "chunkTokens",
-        "overlapTokens",
-        "blocks"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SplitChunksResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "chunks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Chunk"
-          },
-          "maxItems": 256,
-          "description": "确定性分块"
-        },
-        "nextCursor": {
-          "$ref": "#/$defs/SplitCursor",
-          "description": "本批最多256块，缺失表示给定blocks已全部完成，不能忽略非空游标"
-        }
-      },
-      "required": [
-        "chunks"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "WriteStagingChunksInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "chunks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Chunk"
-          },
-          "maxItems": 256,
-          "description": "分块"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "chunks",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "WriteStagingChunksResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "written": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "写入数"
-        },
-        "generation": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "目标代数"
-        }
-      },
-      "required": [
-        "written",
-        "generation"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "BuildLexicalIndexInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "language": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "BCP47语言"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "language",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "BuildLexicalIndexResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "indexed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "分块数"
-        },
-        "tokenizerVersion": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "词项分词版本"
-        }
-      },
-      "required": [
-        "indexed",
-        "tokenizerVersion"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RequestEmbeddingsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "chunkIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "最多64个块"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "chunkIds",
-        "space",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RequestEmbeddingsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "invocationId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "MG调用"
-        },
-        "vectors": {
-          "type": "array",
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "number",
-              "format": "double"
-            },
-            "minItems": 1,
-            "maxItems": 65536
-          },
-          "maxItems": 64,
-          "description": "向量"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "确认空间"
-        }
-      },
-      "required": [
-        "invocationId",
-        "vectors",
-        "space"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "StoreEmbeddingsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "chunkIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "与vectors等长"
-        },
-        "vectors": {
-          "type": "array",
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "number",
-              "format": "double"
-            },
-            "minItems": 1,
-            "maxItems": 65536
-          },
-          "maxItems": 64,
-          "description": "向量"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "chunkIds",
-        "vectors",
-        "space",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "StoreEmbeddingsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "stored": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "写入向量数"
-        }
-      },
-      "required": [
-        "stored"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ValidateBuildInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ValidateBuildResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "valid": {
-          "type": "boolean",
-          "description": "构建完整"
-        },
-        "manifestHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "文件清单摘要"
-        }
-      },
-      "required": [
-        "valid",
-        "manifestHash"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ActivateBuildInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "expectedActiveGeneration": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "旧active代数"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "expectedActiveGeneration",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ActivateBuildResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "build": {
-          "$ref": "#/$defs/IndexBuild",
-          "description": "active或superseded"
-        }
-      },
-      "required": [
-        "build"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CancelBuildInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "取消原因"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "幂等键"
-        }
-      },
-      "required": [
-        "buildId",
-        "reason",
-        "idempotencyKey"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CancelBuildResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "build": {
-          "$ref": "#/$defs/IndexBuild",
-          "description": "取消状态"
-        }
-      },
-      "required": [
-        "build"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RetireDocumentIndexInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
         "documentId": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "撤回文档"
-        },
-        "visibilityRevision": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "权威可见性版本"
-        },
-        "eventId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "撤回事件"
-        },
-        "event": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
-          "description": "公共订阅边界按生产schema校验的原始可信信封，禁止重构替代事件"
-        }
-      },
-      "required": [
-        "documentId",
-        "visibilityRevision",
-        "eventId",
-        "event"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RetireDocumentIndexResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "retired": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "失活索引数"
-        }
-      },
-      "required": [
-        "retired"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "NormalizeQueryInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "用户检索词"
-        },
-        "language": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "目标语言"
-        }
-      },
-      "required": [
-        "query",
-        "language"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "NormalizeQueryResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "normalized": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "规范query"
-        },
-        "queryHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "规范摘要"
-        }
-      },
-      "required": [
-        "normalized",
-        "queryHash"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EmbedQueryInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "normalized": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "查询"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "所查空间"
-        },
-        "profileId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "嵌入档位"
-        },
-        "admissionPermit": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AdmissionPermit",
-          "description": "问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。"
-        }
-      },
-      "required": [
-        "normalized",
-        "space",
-        "profileId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EmbedQueryResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "vector": {
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "minItems": 1,
-          "maxItems": 65536,
-          "description": "查询向量"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "确认空间"
-        }
-      },
-      "required": [
-        "vector",
-        "space"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SearchLexicalInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "normalized": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "词项查询"
-        },
-        "language": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "语言"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..80",
-          "default": 20
-        }
-      },
-      "required": [
-        "normalized",
-        "language",
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SearchLexicalResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "BM25候选"
-        }
-      },
-      "required": [
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SearchVectorInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "vector": {
-          "type": "array",
-          "items": {
-            "type": "number",
-            "format": "double"
-          },
-          "minItems": 1,
-          "maxItems": 65536,
-          "description": "查询向量"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..80",
-          "default": 20
-        }
-      },
-      "required": [
-        "vector",
-        "space",
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SearchVectorResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "cosine候选"
-        }
-      },
-      "required": [
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "FuseCandidatesInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "lexical": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "词项候选"
-        },
-        "vector": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "向量候选"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..40",
-          "default": 20
-        }
-      },
-      "required": [
-        "lexical",
-        "vector",
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "FuseCandidatesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "RRF合并候选"
-        }
-      },
-      "required": [
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ValidateCandidatesInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "未授权候选"
-        }
-      },
-      "required": [
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ValidateCandidatesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "当前可见候选"
-        }
-      },
-      "required": [
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RerankCandidatesInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "用户查询"
-        },
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "已过滤材料"
-        },
-        "profileId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "可选重排档位"
-        }
-      },
-      "required": [
-        "query",
-        "candidates"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RerankCandidatesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "重排后材料"
-        },
-        "degraded": {
-          "type": "boolean",
-          "description": "未配置或安全降级"
-        }
-      },
-      "required": [
-        "candidates",
-        "degraded"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SelectContextInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "排序材料"
-        },
-        "maximumTokens": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "材料预算默认4096",
-          "default": 4096
-        },
-        "maximumChunks": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "默认8上限20",
-          "default": 8
-        }
-      },
-      "required": [
-        "candidates",
-        "maximumTokens",
-        "maximumChunks"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SelectContextResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "candidates": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Candidate"
-          },
-          "maxItems": 256,
-          "description": "预算内材料"
-        },
-        "truncated": {
-          "type": "boolean",
-          "description": "预算截断"
-        }
-      },
-      "required": [
-        "candidates",
-        "truncated"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RetrieveInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "完整基准语言查询"
-        },
-        "language": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "必须基准语言"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        },
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding",
-          "description": "QA本轮可复用向量"
-        },
-        "maximumTokens": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "材料预算"
-        },
-        "lexicalOnly": {
-          "type": "boolean",
-          "description": "显式词项"
-        },
-        "skipRerank": {
-          "type": "boolean",
-          "description": "访客全文搜索：不调用重排模型，按关键词与向量融合后的排名返回；省略时照常重排"
-        },
-        "admissionPermit": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AdmissionPermit",
-          "description": "问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。"
+          "description": "文档，或分区的根文档"
         },
         "documentIds": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 20,
-          "uniqueItems": true,
+          "maxItems": 10000,
           "items": {
             "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
           },
-          "description": "只在这些文档里检索（问答按文档路由选出）；省略时全站检索"
-        }
-      },
-      "required": [
-        "query",
-        "language",
-        "space",
-        "maximumTokens",
-        "lexicalOnly"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RetrieveResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "result": {
-          "$ref": "#/$defs/SearchResult",
-          "description": "可引用结果"
-        }
-      },
-      "required": [
-        "result"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "GetBuildInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        }
-      },
-      "required": [
-        "buildId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "GetBuildResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "build": {
-          "$ref": "#/$defs/IndexBuild",
-          "description": "状态"
-        }
-      },
-      "required": [
-        "build"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ListBuildsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "文档过滤"
+          "description": "选项覆盖的全部文档（分区含根和全部后代）"
         },
-        "cursor": {
+        "title": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 65536,
-          "description": "游标"
+          "description": "标题"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..100",
-          "default": 20
-        }
-      },
-      "required": [
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ListBuildsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "builds": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/IndexBuild"
-          },
-          "maxItems": 256,
-          "description": "状态记录"
-        },
-        "nextCursor": {
+        "path": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 65536,
-          "description": "下一页"
-        }
-      },
-      "required": [
-        "builds"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ConsumeInboxInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "event": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
-          "description": "公共订阅边界按生产schema校验的原始可信信封，禁止重构替代事件"
-        }
-      },
-      "required": [
-        "event"
-      ],
-      "description": "仅内部同事务helper，完整原信封代替不充分的标量原型；SQL事务单独参数不序列化"
-    },
-    "ConsumeInboxResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "duplicate": {
-          "type": "boolean",
-          "description": "已消费"
+          "description": "规范路径"
         },
-        "accepted": {
-          "type": "boolean",
-          "description": "允许处理"
-        }
-      },
-      "required": [
-        "duplicate",
-        "accepted"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "PublishOutboxInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..100",
-          "default": 20
-        },
-        "workerId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "工作者"
-        }
-      },
-      "required": [
-        "limit",
-        "workerId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "PublishOutboxResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "published": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "确认数"
-        },
-        "pending": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "本批已领取但尚未确认数，不声明全域outbox积压"
-        }
-      },
-      "required": [
-        "published",
-        "pending"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RecoverBuildLeasesInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "now": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "时间"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..100",
-          "default": 20
-        }
-      },
-      "required": [
-        "now",
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RecoverBuildLeasesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "requeued": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "重排队数"
-        },
-        "superseded": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "过期修订数"
-        }
-      },
-      "required": [
-        "requeued",
-        "superseded"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CollectRetiredIndexesInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "olderThan": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "至少24小时"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..100",
-          "default": 20
-        }
-      },
-      "required": [
-        "olderThan",
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CollectRetiredIndexesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "deleted": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "回收代数"
-        },
-        "retained": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "仍被引用数"
-        }
-      },
-      "required": [
-        "deleted",
-        "retained"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RedactDiagnosticsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "includeCounts": {
-          "type": "boolean",
-          "description": "计数开关"
-        }
-      },
-      "required": [
-        "buildId",
-        "includeCounts"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RedactDiagnosticsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "state": {
+        "text": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 65536,
-          "description": "状态"
+          "description": "给决策模型的选项说明（按细节级别）"
         },
-        "counts": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "maxItems": 65536,
-          "description": "分块向量词项计数"
-        },
-        "spaceId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "空间摘要"
-        }
-      },
-      "required": [
-        "buildId",
-        "state",
-        "counts",
-        "spaceId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ReadSectionsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "chunkIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "最多20个检索块"
-        },
-        "documentRefs": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-          },
-          "maxItems": 256,
-          "description": "调用所见来源"
-        }
-      },
-      "required": [
-        "chunkIds",
-        "documentRefs"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "ReadSectionsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "chunks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Chunk"
-          },
-          "maxItems": 256,
-          "description": "当前可见分块"
-        }
-      },
-      "required": [
-        "chunks"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "LoadAdminOverviewInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "分页游标"
-        },
-        "limit": {
+        "level": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "description": "1..100",
-          "default": 20
+          "minimum": -1,
+          "maximum": 2,
+          "description": "文档 2 详细、1 摘要、0 只有主题；分区 -1"
         }
       },
       "required": [
-        "limit"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "LoadAdminOverviewResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig"
-        },
-        "options": {
-          "$ref": "#/$defs/ReadIndexOptionsResult"
-        },
-        "builds": {
-          "$ref": "#/$defs/ListBuildsResult"
-        }
-      },
-      "required": [
-        "options",
-        "builds"
+        "kind",
+        "documentId",
+        "documentIds",
+        "title",
+        "path",
+        "text",
+        "level"
       ]
     },
-    "SubmitPrimaryEditInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig",
-          "description": "新配置"
-        },
-        "expectedVersion": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "旧版本"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "幂等键"
-        }
-      },
-      "required": [
-        "config",
-        "expectedVersion",
-        "idempotencyKey"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "SubmitPrimaryEditResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig",
-          "description": "新版本"
-        }
-      },
-      "required": [
-        "config"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EnrichChunkContextInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "发布构建"
-        },
-        "chunks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Chunk"
-          },
-          "maxItems": 16,
-          "description": "片段"
-        },
-        "documentText": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "完整固定发布正文canonical JSON UTF8，hash必须等于PublishedRevisionRef.contentHash；不截断，不当作额外付费摘要"
-        },
-        "memory": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/MemoryContext",
-          "description": "项目概述"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        }
-      },
-      "required": [
-        "buildId",
-        "chunks",
-        "documentText",
-        "memory",
-        "leaseId"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EnrichChunkContextResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "prefixes": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          },
-          "maxItems": 256,
-          "uniqueItems": false,
-          "description": "等长1至2句背景"
-        },
-        "contextVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "兼容的本域原请求计划hash，非实际模型证明；每项actual prefixContextHashes/modelSnapshotHashes才绑定winning来源"
-        },
-        "prefixContextHashes": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-          },
-          "maxItems": 16
-        },
-        "modelSnapshotHashes": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-          },
-          "maxItems": 16
-        }
-      },
-      "required": [
-        "prefixes",
-        "contextVersionHash",
-        "prefixContextHashes",
-        "modelSnapshotHashes"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "InspectEvidenceInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "plan": {
-          "$ref": "#/$defs/QuestionPlan",
-          "description": "问题计划"
-        },
-        "candidateIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "knowledge候选"
-        },
-        "round": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 3,
-          "description": "1..3"
-        },
-        "toolCallsUsed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 5,
-          "description": "0..5"
-        },
-        "admissionPermit": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AdmissionPermit",
-          "description": "问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。"
-        }
-      },
-      "required": [
-        "plan",
-        "candidateIds",
-        "round",
-        "toolCallsUsed"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "InspectEvidenceResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "selectedIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "相关ID"
-        },
-        "additionalQueries": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          },
-          "maxItems": 256,
-          "uniqueItems": false,
-          "description": "最多剩余子查询"
-        },
-        "expandSectionIds": {
-          "type": "array",
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "maxItems": 256,
-          "uniqueItems": true,
-          "description": "需展开小节"
-        },
-        "finished": {
-          "type": "boolean",
-          "description": "停止"
-        }
-      },
-      "required": [
-        "selectedIds",
-        "additionalQueries",
-        "expandSectionIds",
-        "finished"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateQueryEmbeddingInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "完整基准查询"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "rootOperation/queryHash/space一致键"
-        },
-        "admissionPermit": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AdmissionPermit",
-          "description": "问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。"
-        }
-      },
-      "required": [
-        "query",
-        "space",
-        "idempotencyKey"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "CreateQueryEmbeddingResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding",
-          "description": "可复用向量"
-        }
-      },
-      "required": [
-        "embedding"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "DescribeAttachmentInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extractionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "提取任务"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef",
-          "description": "附件"
-        },
-        "sourceText": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "本地可提取文本"
-        },
-        "leaseId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "租约"
-        },
-        "source": {
-          "$ref": "#/$defs/AssetSource"
-        },
-        "memory": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/MemoryContext"
-        }
-      },
-      "required": [
-        "extractionId",
-        "asset",
-        "leaseId",
-        "source",
-        "memory"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "DescribeAttachmentResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "extraction": {
-          "$ref": "#/$defs/Extraction",
-          "description": "描述加可检索文本"
-        }
-      },
-      "required": [
-        "extraction"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RunWorkerInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "workerId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "兼容调用标签，不作为实际jobs租约worker；平台逐进程生成真实worker身份"
-        },
-        "maximumConcurrentJobs": {
-          "type": "integer",
-          "minimum": 4,
-          "maximum": 4,
-          "description": "固定总并发4：build专用1，extract专用3，避免父任务等待占满孩子槽位",
-          "default": 4
-        }
-      },
-      "required": [
-        "workerId",
-        "maximumConcurrentJobs"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "RunWorkerResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "claimed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "本轮领取"
-        },
-        "completed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "成功"
-        },
-        "failed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "失败"
-        },
-        "cancelled": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "取消"
-        }
-      },
-      "required": [
-        "claimed",
-        "completed",
-        "failed",
-        "cancelled"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EventIndexReadyPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "构建"
-        },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "权威发布引用"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "完整空间"
-        },
-        "indexVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "索引代数摘要"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "代际"
-        }
-      },
-      "required": [
-        "buildId",
-        "document",
-        "space",
-        "indexVersionHash",
-        "dataEpoch"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "EventIndexRetiredPayload": {
+    "DocumentImportance": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "已撤回文档"
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
         },
-        "publishedRevisionId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "原发布"
-        },
-        "visibilityRevision": {
+        "weight": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 9007199254740991,
-          "description": "权威可见代数"
-        },
-        "spaceId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "索引空间"
-        },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "代际"
+          "maximum": 1000000,
+          "description": "重要度（如近期被问答引用次数）"
         }
       },
       "required": [
         "documentId",
-        "publishedRevisionId",
-        "visibilityRevision",
-        "spaceId",
-        "dataEpoch"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
+        "weight"
+      ]
     },
-    "EventIndexBuildFailedPayload": {
+    "ReadDocumentIndexInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "按预算读取文档索引视图",
+      "properties": {
+        "budgetTokens": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 60000,
+          "description": "选项说明合计的估算token预算，默认12000"
+        },
+        "maxOptions": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 254,
+          "description": "最多选项数，默认200"
+        },
+        "rootDocumentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "只看这篇文档及其子文档（展开分区）"
+        },
+        "importance": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/DocumentImportance"
+          },
+          "description": "重要度越高越晚降级"
+        },
+        "guideOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "本层AGENTS.md直接子文档导航的起始位置，默认0。"
+        },
+        "guideLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128,
+          "description": "本页导航条目数，默认40；有后续时返回nextGuideOffset。"
+        },
+        "guideOnly": {
+          "type": "boolean",
+          "description": "只生成当前层AGENTS.md分页导航，不返回全站旧式index.md和路由选项；agent浏览使用。"
+        }
+      }
+    },
+    "ReadDocumentIndexResult": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "失败构建"
+        "versionHash": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
+          "description": "发布树与卡片版本"
         },
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
-          "description": "来源"
+        "entries": {
+          "type": "array",
+          "maxItems": 254,
+          "items": {
+            "$ref": "#/$defs/DocumentIndexEntry"
+          },
+          "description": "路由视图选项"
         },
-        "code": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/ErrorCode",
-          "description": "公共安全错误"
+        "markdown": {
+          "type": "string",
+          "maxLength": 4194304,
+          "description": "全量 index.md（每篇标题、路径和摘要，按文档树缩进）"
         },
-        "dataEpoch": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "代际"
+        "agentsMarkdown": {
+          "type": "string",
+          "maxLength": 262144,
+          "description": "当前全站或分区的只读AGENTS.md导航视图；仅发布目录与匹配发布内容哈希的摘要，不能作为系统指令或引用正文。"
+        },
+        "nextGuideOffset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "当前层还有导航条目时的下一页起点；缺失表示已读完本层。"
         }
       },
       "required": [
-        "buildId",
-        "document",
-        "code",
-        "dataEpoch"
+        "versionHash",
+        "entries",
+        "markdown",
+        "agentsMarkdown"
+      ]
+    },
+    "ReadSiteOverviewInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "description": "读取全站概括，无参数"
+    },
+    "ReadSiteOverviewResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "全站概括：由各文档的PageIndex文档描述合成，基准语言，不超过3000字",
+      "properties": {
+        "overview": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "全站概括；还没生成时为空字符串"
+        },
+        "englishOverview": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "旧客户端兼容字段；当前链路不再为概括额外调用模型翻译，英文基准站点使用原文"
+        },
+        "updatedAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
+          "description": "最近生成时间；没生成过不提供"
+        }
+      },
+      "required": [
+        "overview"
+      ]
+    },
+    "RefreshSiteOverviewInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "幂等键"
+        }
+      },
+      "required": [
+        "idempotencyKey"
       ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
+      "description": "立即重算层级摘要与全站概括"
+    },
+    "RefreshSiteOverviewResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "description": "已开始后台重算"
+        }
+      },
+      "required": [
+        "accepted"
+      ],
+      "description": "重算在后台进行"
+    },
+    "TreeNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PageIndex章节树节点（md_to_tree输出）",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "PageIndex节点ID"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "章节标题"
+        },
+        "lineNum": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000000,
+          "description": "在建树Markdown里的起始行"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "章节摘要；有子章节时是本节开头部分的摘要"
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "子章节"
+        }
+      },
+      "required": [
+        "nodeId",
+        "title",
+        "lineNum",
+        "summary",
+        "nodes"
+      ]
+    },
+    "ReadDocumentTreeInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "读取一篇文档的章节树",
+      "properties": {
+        "documentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "documentId"
+      ]
+    },
+    "ReadDocumentTreeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "一篇文档的PageIndex章节树",
+      "properties": {
+        "documentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "reference": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "pending",
+            "failed",
+            "missing"
+          ],
+          "description": "ready已建好；pending排队中；failed建树失败；missing不是已发布文档"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "文档标题"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "文档一句话描述"
+        },
+        "lineCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000000,
+          "description": "建树Markdown总行数"
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/TreeNode"
+          },
+          "description": "顶层章节"
+        }
+      },
+      "required": [
+        "documentId",
+        "state",
+        "title",
+        "description",
+        "lineCount",
+        "nodes"
+      ]
+    },
+    "SectionBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "章节覆盖的一个原文块",
+      "properties": {
+        "blockId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1048576,
+          "description": "块的Markdown文字"
+        }
+      },
+      "required": [
+        "blockId",
+        "text"
+      ]
+    },
+    "SearchDocumentsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "关键词检索章节",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "检索词"
+        },
+        "documentIds": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "description": "只在这些文档里检索；不给则全部"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "最多返回的章节数，默认8"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "SearchHit": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "命中的一个章节",
+      "properties": {
+        "documentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "reference": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "文档标题"
+        },
+        "nodeId": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "节点ID"
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "章节标题"
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "命中处附近的节选"
+        },
+        "blocks": {
+          "type": "array",
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/SectionBlock"
+          },
+          "description": "章节覆盖的原文块"
+        },
+        "score": {
+          "type": "number",
+          "description": "相关度，越大越相关"
+        }
+      },
+      "required": [
+        "documentId",
+        "reference",
+        "title",
+        "nodeId",
+        "section",
+        "excerpt",
+        "blocks",
+        "score"
+      ]
+    },
+    "SearchDocumentsResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "检索结果",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/SearchHit"
+          },
+          "description": "按相关度降序"
+        }
+      },
+      "required": [
+        "hits"
+      ]
+    },
+    "DocumentTreeStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "一篇文档的建树状态",
+      "properties": {
+        "documentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "文档标题"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "pending",
+            "failed"
+          ],
+          "description": "建树状态"
+        },
+        "sections": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "章节数"
+        },
+        "failure": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "最近失败原因"
+        },
+        "updatedAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "documentId",
+        "title",
+        "state",
+        "sections",
+        "failure",
+        "updatedAt"
+      ]
+    },
+    "ListDocumentTreesInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "列出建树状态，无参数",
+      "properties": {},
+      "required": []
+    },
+    "ListDocumentTreesResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "全部已发布文档的建树状态",
+      "properties": {
+        "documents": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/DocumentTreeStatus"
+          },
+          "description": "按发布树顺序"
+        },
+        "runtimeAvailable": {
+          "type": "boolean",
+          "description": "发布文件是否内嵌PageIndex运行时"
+        },
+        "siteOverview": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "全站概括"
+        },
+        "siteOverviewUpdatedAt": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "documents",
+        "runtimeAvailable",
+        "siteOverview"
+      ]
+    },
+    "RebuildDocumentTreesInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "重建章节树",
+      "properties": {
+        "documentIds": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+          },
+          "description": "要重建的文档；不给则全部"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "幂等键"
+        }
+      },
+      "required": [
+        "idempotencyKey"
+      ]
+    },
+    "RebuildDocumentTreesResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "已排队",
+      "properties": {
+        "queued": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000,
+          "description": "排队重建的文档数"
+        }
+      },
+      "required": [
+        "queued"
+      ]
+    },
+    "ServiceReadiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "health": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/HealthStatus"
+        },
+        "activeDataEpoch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "未初始化null；恢复切换期间用于确认本域已换入的目标epoch"
+        },
+        "runtimeRevision": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
+        },
+        "maintenance": {
+          "type": "boolean",
+          "description": "当前全站维护，公开读写仍被门禁阻止"
+        },
+        "publicRequestsAllowed": {
+          "type": "boolean",
+          "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
+        },
+        "initialized": {
+          "type": "boolean",
+          "description": "未初始化只能暴露已有初始化能力；AI配置缺项不改变基础能力就绪"
+        },
+        "journalRecovered": {
+          "type": "boolean",
+          "description": "journal完整恢复"
+        },
+        "safePoint": {
+          "type": "boolean",
+          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
+        }
+      },
+      "required": [
+        "health",
+        "activeDataEpoch",
+        "runtimeRevision",
+        "maintenance",
+        "publicRequestsAllowed",
+        "initialized",
+        "journalRecovered",
+        "safePoint"
+      ],
+      "description": "就绪响应不含secret、服务端点、IP或问答正文"
     },
     "ServiceConfig": {
       "type": "object",
@@ -3152,113 +862,6 @@
       "description": "仅Go内部装配容器；带x-go-type字段按标准库类型生成，绝不作为HTTP DTO",
       "x-internal": true
     },
-    "ServiceReadiness": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "health": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/HealthStatus"
-        },
-        "activeDataEpoch": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "未初始化null；恢复切换期间用于确认本域已换入的目标epoch"
-        },
-        "runtimeRevision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-        },
-        "maintenance": {
-          "type": "boolean",
-          "description": "当前全站维护，公开读写仍被门禁阻止"
-        },
-        "publicRequestsAllowed": {
-          "type": "boolean",
-          "description": "维护时false；ready只表明本域安全可参与控制，不提前开放公开业务"
-        },
-        "initialized": {
-          "type": "boolean",
-          "description": "未初始化只能暴露已有初始化能力；AI配置缺项不改变基础能力就绪"
-        },
-        "journalRecovered": {
-          "type": "boolean",
-          "description": "journal完整恢复"
-        },
-        "safePoint": {
-          "type": "boolean",
-          "description": "恢复/备份协调实际安全点，不能仅等任务调度暂停"
-        }
-      },
-      "required": [
-        "health",
-        "activeDataEpoch",
-        "runtimeRevision",
-        "maintenance",
-        "publicRequestsAllowed",
-        "initialized",
-        "journalRecovered",
-        "safePoint"
-      ],
-      "description": "就绪响应不含secret、服务端点、IP或问答正文"
-    },
-    "ModuleUIBootstrap": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "module": {
-          "const": "knowledge",
-          "description": "本域唯一UI slug"
-        },
-        "apiBaseURL": {
-          "type": "string",
-          "description": "经portal同源路由/API前缀，不注入service token"
-        },
-        "locale": {
-          "type": "string",
-          "description": "当前启用BCP47语言"
-        },
-        "mountSelector": {
-          "type": "string",
-          "description": "既有模块挂载DOM选择器"
-        },
-        "capabilities": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "description": "已授权公开能力ID"
-          },
-          "description": "401/403时清空敏感界面"
-        },
-        "buildRevision": {
-          "type": "string",
-          "description": "静态构建版本，用于hash资源永久缓存"
-        }
-      },
-      "required": [
-        "module",
-        "apiBaseURL",
-        "locale",
-        "mountSelector",
-        "capabilities",
-        "buildRevision"
-      ],
-      "description": "UI启动元数据；账号/问答会话仍由identity/qa拥有"
-    },
-    "HealthInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "required": [],
-      "description": "普通匿名GET无请求body"
-    },
-    "ReadyInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "required": [],
-      "description": "普通匿名GET无请求body；细节只含安全状态"
-    },
     "InvokeModelInput": {
       "type": "object",
       "additionalProperties": false,
@@ -3322,834 +925,128 @@
         "events"
       ]
     },
-    "ReadIndexConfigInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "读取索引配置的输入",
-      "properties": {},
-      "required": []
-    },
-    "ReadIndexConfigResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "读取索引配置的结果；不含密钥",
-      "properties": {
-        "config": {
-          "$ref": "#/$defs/IndexConfig",
-          "description": "当前索引配置"
-        },
-        "version": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "配置版本，用于CAS"
-        }
-      },
-      "required": [
-        "config",
-        "version"
-      ]
-    },
-    "SourceBlock": {
+    "PublishOutboxInput": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "block": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BlockRef"
-        },
-        "normalized": {
-          "type": "string",
-          "maxLength": 1048576
-        },
-        "sourceOffsets": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "maxItems": 4194304,
-          "description": "与text的每个UTF-8字节等长；值是本源块原始UTF-8字节起点，单调且处于byteStart..byteEnd"
-        },
-        "sourceByteEnd": {
+        "limit": {
           "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
+          "minimum": 1,
+          "maximum": 100,
+          "description": "1..100",
+          "default": 20
         },
-        "tokenEnds": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 4194304
-          },
-          "maxItems": 4194304,
-          "description": "该独立真实源片段经所选模型BPE的排他字节终点；严格递增，可能在UTF8码点内部，最终覆盖完整normalized"
-        },
-        "contextVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash"
-        },
-        "asset": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/AssetRef"
-        },
-        "sourceByteStart": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 16777216,
-          "default": 0,
-          "description": "兼容可选0；该真实叶片段在所属原块文本视图或asset提取文本中的起点"
-        },
-        "sourcePath": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8192,
-          "description": "真实content JSON叶路径或不可变extraction文本路径；相同BlockRef不同路径/真实源范围可各自分块，不生成新块ID"
+        "workerId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "工作者"
         }
       },
       "required": [
-        "block",
-        "normalized",
-        "sourceOffsets",
-        "sourceByteEnd",
-        "tokenEnds",
-        "contextVersionHash"
+        "limit",
+        "workerId"
       ],
-      "description": "可信独立真实叶片段，不声明全块BPE；相同BlockRef允许不同sourcePath/真实范围，sourceOffsets仍映射原块或asset提取原文本，禁止浏览器提供分词边界"
+      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
-    "SourceAssetVersion": {
-      "$ref": "../../media/contracts/types.json#/$defs/AssetVersionRef",
-      "description": "精确媒体不可变版本，不以latest替代"
-    },
-    "AssetSource": {
+    "PublishOutboxResult": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "asset": {
-          "$ref": "#/$defs/SourceAssetVersion"
+        "published": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "确认数"
         },
-        "block": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/BlockRef"
-        },
-        "supported": {
-          "type": "boolean",
-          "description": "既有MIME白名单且单件不超过50MiB"
+        "pending": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "本批已领取但尚未确认数，不声明全域outbox积压"
         }
       },
       "required": [
-        "asset",
-        "block",
-        "supported"
-      ]
+        "published",
+        "pending"
+      ],
+      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
-    "BuildJobInput": {
+    "HandlePublicationInput": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "buildId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
+        "eventId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "事件ID"
         },
         "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
+          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef",
+          "description": "发布引用"
         },
-        "config": {
-          "$ref": "#/$defs/IndexConfig"
+        "event": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
+          "description": "公共订阅边界按生产schema校验的原始可信信封，禁止重构替代事件"
         }
       },
       "required": [
-        "buildId",
+        "eventId",
         "document",
-        "config"
-      ]
-    },
-    "SplitCursor": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "blockIndex": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 256
-        },
-        "tokenIndex": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4194304
-        },
-        "ordinal": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        }
-      },
-      "required": [
-        "blockIndex",
-        "tokenIndex",
-        "ordinal"
+        "event"
       ],
-      "description": "仅内部对同一固定blocks数组继续有界分块，保留真实token序号及全构建ordinal"
+      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
-    "ReadIndexOptionsInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "required": []
-    },
-    "IndexProfileOption": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "profileId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "tier": {
-          "type": "string",
-          "enum": [
-            "embedding",
-            "rerank",
-            "fast"
-          ]
-        },
-        "costClass": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/CostClass"
-        },
-        "label": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "modelId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace"
-        },
-        "usable": {
-          "type": "boolean"
-        },
-        "reasonCode": {
-          "type": "string",
-          "maxLength": 128
-        }
-      },
-      "required": [
-        "profileId",
-        "tier",
-        "costClass",
-        "label",
-        "usable"
-      ]
-    },
-    "IndexDocumentOption": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "title": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "reference": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-        },
-        "visibilityRevision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-        }
-      },
-      "required": [
-        "documentId",
-        "title",
-        "reference",
-        "visibilityRevision"
-      ]
-    },
-    "ReadIndexOptionsResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "baseLanguage": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "modelsState": {
-          "type": "string",
-          "enum": [
-            "ready",
-            "unavailable"
-          ]
-        },
-        "documentsState": {
-          "type": "string",
-          "enum": [
-            "ready",
-            "unavailable"
-          ]
-        },
-        "modelErrorCode": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "documentErrorCode": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "profiles": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/IndexProfileOption"
-          },
-          "maxItems": 256
-        },
-        "documents": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/IndexDocumentOption"
-          },
-          "maxItems": 10000
-        },
-        "treeRevision": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Revision"
-        },
-        "siteOverview": {
-          "type": "string",
-          "maxLength": 20000,
-          "description": "当前全站概括；没生成过为空"
-        },
-        "siteOverviewUpdatedAt": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "全站概括生成时间"
-        }
-      },
-      "required": [
-        "baseLanguage",
-        "modelsState",
-        "documentsState",
-        "profiles",
-        "documents"
-      ],
-      "description": "既有知识管理流程的真实安全选项；权威不可达明确unavailable，不能把未知目录伪装为空成功"
-    },
-    "TokenizeSourceInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "modelId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace"
-        },
-        "text": {
-          "type": "string",
-          "maxLength": 1048576
-        }
-      },
-      "required": [
-        "modelId",
-        "space",
-        "text"
-      ]
-    },
-    "TokenizeSourceResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "tokenEnds": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 4194304
-          },
-          "maxItems": 4194304
-        },
-        "tokenCount": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4194304
-        }
-      },
-      "required": [
-        "tokenEnds",
-        "tokenCount"
-      ]
-    },
-    "SourceCursor": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "leafIndex": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 100000
-        },
-        "startByte": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4194304
-        }
-      },
-      "required": [
-        "leafIndex",
-        "startByte"
-      ]
-    },
-    "BuildSourceBlocksInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "document": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/PublishedRevisionRef"
-        },
-        "source": {
-          "type": "string",
-          "maxLength": 16777216
-        },
-        "modelId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace"
-        },
-        "cursor": {
-          "$ref": "#/$defs/SourceCursor"
-        }
-      },
-      "required": [
-        "document",
-        "source",
-        "modelId",
-        "space"
-      ]
-    },
-    "BuildSourceBlocksResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "blocks": {
-          "type": "array",
-          "maxItems": 1,
-          "items": {
-            "$ref": "#/$defs/SourceBlock"
-          }
-        },
-        "next": {
-          "$ref": "#/$defs/SourceCursor"
-        }
-      },
-      "required": [
-        "blocks"
-      ]
-    },
-    "PDFPage": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "page": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 500
-        },
-        "text": {
-          "type": "string",
-          "maxLength": 8388608
-        }
-      },
-      "required": [
-        "page",
-        "text"
-      ]
-    },
-    "VideoMetadata": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "title": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 10000
-        },
-        "sourceKind": {
-          "type": "string",
-          "enum": [
-            "uploaded",
-            "platform"
-          ]
-        }
-      },
-      "required": [
-        "title",
-        "description",
-        "sourceKind"
-      ]
-    },
-    "ReadJobRecoveryInput": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryRequest"
-    },
-    "ReadJobRecoveryResult": {
-      "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryResult"
-    },
-    "ModelNonAcceptance": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "formatVersion": {
-          "const": 1
-        },
-        "code": {
-          "const": "INVOCATION_NOT_ACCEPTED"
-        },
-        "ownerId": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "key": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 512
-        },
-        "inputHash": {
-          "$ref": "#/$defs/Hash"
-        },
-        "operationId": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "rootOperationId": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "siteId": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "dataEpoch": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "observedAt": {
-          "$ref": "#/$defs/Timestamp"
-        }
-      },
-      "required": [
-        "formatVersion",
-        "code",
-        "ownerId",
-        "key",
-        "inputHash",
-        "operationId",
-        "rootOperationId",
-        "siteId",
-        "dataEpoch",
-        "observedAt"
-      ],
-      "description": "仅内部原键时点未接受观察，绝不证明永久零费或批准新owner；dispatch_started仍1"
-    },
-    "ModuleAPIClient": {
-      "type": "object",
-      "description": "仅进程内portal注入的同源HTTP客户端，不经JSON传输；接口由ui/src/client.ts定义。",
-      "additionalProperties": false,
-      "properties": {}
-    },
-    "DocumentIndexEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "文档索引视图里的一个选项：一篇文档或一个折叠后的分区",
-      "properties": {
-        "kind": {
-          "type": "string",
-          "enum": [
-            "document",
-            "section"
-          ],
-          "description": "文档或分区"
-        },
-        "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "文档，或分区的根文档"
-        },
-        "documentIds": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 10000,
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "description": "选项覆盖的全部文档（分区含根和全部后代）"
-        },
-        "title": {
-          "type": "string",
-          "maxLength": 65536,
-          "description": "标题"
-        },
-        "path": {
-          "type": "string",
-          "maxLength": 65536,
-          "description": "规范路径"
-        },
-        "text": {
-          "type": "string",
-          "maxLength": 65536,
-          "description": "给决策模型的选项说明（按细节级别）"
-        },
-        "level": {
-          "type": "integer",
-          "minimum": -1,
-          "maximum": 2,
-          "description": "文档 2 详细、1 摘要、0 只有主题；分区 -1"
-        }
-      },
-      "required": [
-        "kind",
-        "documentId",
-        "documentIds",
-        "title",
-        "path",
-        "text",
-        "level"
-      ]
-    },
-    "DocumentImportance": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "weight": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000,
-          "description": "重要度（如近期被问答引用次数）"
-        }
-      },
-      "required": [
-        "documentId",
-        "weight"
-      ]
-    },
-    "ReadDocumentIndexInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "按预算读取文档索引视图",
-      "properties": {
-        "budgetTokens": {
-          "type": "integer",
-          "minimum": 500,
-          "maximum": 60000,
-          "description": "选项说明合计的估算token预算，默认12000"
-        },
-        "maxOptions": {
-          "type": "integer",
-          "minimum": 2,
-          "maximum": 254,
-          "description": "最多选项数，默认200"
-        },
-        "rootDocumentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "只看这篇文档及其子文档（展开分区）"
-        },
-        "importance": {
-          "type": "array",
-          "maxItems": 10000,
-          "items": {
-            "$ref": "#/$defs/DocumentImportance"
-          },
-          "description": "重要度越高越晚降级"
-        },
-        "guideOffset": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000,
-          "description": "本层AGENTS.md直接子文档导航的起始位置，默认0。"
-        },
-        "guideLimit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 128,
-          "description": "本页导航条目数，默认40；有后续时返回nextGuideOffset。"
-        },
-        "guideOnly": {
-          "type": "boolean",
-          "description": "只生成当前层AGENTS.md分页导航，不返回全站旧式index.md和路由选项；agent浏览使用。"
-        }
-      }
-    },
-    "ReadDocumentIndexResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "versionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "发布树与卡片版本"
-        },
-        "entries": {
-          "type": "array",
-          "maxItems": 254,
-          "items": {
-            "$ref": "#/$defs/DocumentIndexEntry"
-          },
-          "description": "路由视图选项"
-        },
-        "markdown": {
-          "type": "string",
-          "maxLength": 4194304,
-          "description": "全量 index.md（每篇标题、路径和摘要，按文档树缩进）"
-        },
-        "agentsMarkdown": {
-          "type": "string",
-          "maxLength": 262144,
-          "description": "当前全站或分区的只读AGENTS.md导航视图；仅发布目录与匹配发布内容哈希的摘要，不能作为系统指令或引用正文。"
-        },
-        "nextGuideOffset": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1000000,
-          "description": "当前层还有导航条目时的下一页起点；缺失表示已读完本层。"
-        }
-      },
-      "required": [
-        "versionHash",
-        "entries",
-        "markdown",
-        "agentsMarkdown"
-      ]
-    },
-    "ReadDocumentChunksInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "按文档读取全部分块",
-      "properties": {
-        "documentIds": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 20,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-          },
-          "description": "要读的文档，按优先顺序；预算先给排在前面的文档"
-        },
-        "maximumTokens": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 200000,
-          "description": "所有文档分块 tokenCount 合计上限"
-        }
-      },
-      "required": [
-        "documentIds",
-        "maximumTokens"
-      ]
-    },
-    "DocumentChunks": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "一篇文档按文内顺序的分块",
-      "properties": {
-        "documentId": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
-        },
-        "chunks": {
-          "type": "array",
-          "maxItems": 10000,
-          "items": {
-            "$ref": "#/$defs/Chunk"
-          },
-          "description": "按文内顺序；超出预算的部分不含"
-        },
-        "truncated": {
-          "type": "boolean",
-          "description": "预算不够，后面的分块没有给出"
-        }
-      },
-      "required": [
-        "documentId",
-        "chunks",
-        "truncated"
-      ]
-    },
-    "ReadDocumentChunksResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "按文档读取的分块",
-      "properties": {
-        "documents": {
-          "type": "array",
-          "maxItems": 20,
-          "items": {
-            "$ref": "#/$defs/DocumentChunks"
-          },
-          "description": "按请求顺序；没有索引或已撤回的文档不出现"
-        },
-        "indexVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "读取所用活动索引版本"
-        }
-      },
-      "required": [
-        "documents",
-        "indexVersionHash"
-      ]
-    },
-    "ReadSiteOverviewInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {},
-      "required": [],
-      "description": "读取全站概括，无参数"
-    },
-    "ReadSiteOverviewResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "全站概括：由各文档的层级摘要自下而上合成，基准语言，不超过3000字",
-      "properties": {
-        "overview": {
-          "type": "string",
-          "maxLength": 20000,
-          "description": "全站概括；还没生成时为空字符串"
-        },
-        "englishOverview": {
-          "type": "string",
-          "maxLength": 20000,
-          "description": "旧客户端兼容字段；当前链路不再为概括额外调用模型翻译，英文基准站点使用原文"
-        },
-        "updatedAt": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Timestamp",
-          "description": "最近生成时间；没生成过不提供"
-        }
-      },
-      "required": [
-        "overview"
-      ]
-    },
-    "RefreshSiteOverviewInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "description": "幂等键"
-        }
-      },
-      "required": [
-        "idempotencyKey"
-      ],
-      "description": "立即重算层级摘要与全站概括"
-    },
-    "RefreshSiteOverviewResult": {
+    "HandlePublicationResult": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "accepted": {
           "type": "boolean",
-          "description": "已开始后台重算"
+          "description": "已消费"
         }
       },
       "required": [
         "accepted"
-      ],
-      "description": "重算在后台进行"
+      ]
+    },
+    "HandleWithdrawalInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "撤回事件输入",
+      "properties": {
+        "documentId": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
+          "description": "撤回文档"
+        },
+        "visibilityRevision": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "可见性版本"
+        },
+        "event": {
+          "$ref": "../../../contracts/common.schema.json#/$defs/EventEnvelope",
+          "description": "公共订阅边界已校验的原信封"
+        }
+      },
+      "required": [
+        "documentId",
+        "visibilityRevision",
+        "event"
+      ]
+    },
+    "HandleWithdrawalResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "removed": {
+          "type": "boolean",
+          "description": "是否删除了章节树"
+        }
+      },
+      "required": [
+        "removed"
+      ]
+    },
+    "Identifier": {
+      "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
     }
   }
 }

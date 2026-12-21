@@ -12,14 +12,9 @@ import (
 	"nice-wiki/libs/platform/httpservice"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/knowledge/internal/admin"
-	"nice-wiki/modules/knowledge/internal/build"
-	"nice-wiki/modules/knowledge/internal/card"
-	indexconfig "nice-wiki/modules/knowledge/internal/config"
 	"nice-wiki/modules/knowledge/internal/gen"
 	"nice-wiki/modules/knowledge/internal/overview"
-	domainruntime "nice-wiki/modules/knowledge/internal/runtime"
-	"nice-wiki/modules/knowledge/internal/search"
+	"nice-wiki/modules/knowledge/internal/tree"
 )
 
 // NewOperationHandlers 返回真实已完成处理函数，交给平台 NewServiceHandler 完整校验。
@@ -28,22 +23,14 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 	api := apivalidate.BoundAPI{Bind: bind, Missing: "请求缺少可信服务入口"}
 	ok := func(run apivalidate.Operation) http.Handler { return api.Handle(http.StatusOK, false, run) }
 	return map[string]http.Handler{
-		"readJobRecovery":      ok(apivalidate.Body(domainruntime.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *domainruntime.ReadJobRecoveryInput) string { return i.JobID }))),
-		"readIndexOptions":     ok(apivalidate.Read(admin.ReadIndexOptions, nil)),
-		"putIndexConfig":       ok(apivalidate.Post(indexconfig.PutIndexConfig)),
-		"createBuild":          api.Handle(http.StatusAccepted, false, apivalidate.Post(build.CreateBuild)),
-		"cancelBuild":          ok(apivalidate.Body(build.CancelBuild, "构建取消路径与正文不一致", apivalidate.MatchPath("buildId", "构建取消路径与正文不一致", func(i *build.CancelBuildInput) string { return i.BuildId }))),
-		"readIndexConfig":      ok(apivalidate.Read(indexconfig.ReadIndexConfig, nil)),
-		"searchKnowledge":      ok(apivalidate.Post(search.Retrieve)),
-		"readSections":         ok(apivalidate.Post(search.ReadSections)),
-		"readDocumentIndex":    ok(apivalidate.Post(card.ReadDocumentIndex)),
+		"readJobRecovery":      ok(apivalidate.Body(tree.ReadJobRecovery, "恢复路径与原任务不一致", apivalidate.MatchPath("jobId", "恢复路径与原任务不一致", func(i *tree.ReadJobRecoveryInput) string { return i.JobID }))),
+		"readDocumentTree":     ok(apivalidate.Post(tree.ReadDocumentTree)),
+		"searchDocuments":      ok(apivalidate.Post(tree.SearchDocuments)),
+		"readDocumentIndex":    ok(apivalidate.Post(tree.ReadDocumentIndex)),
 		"readSiteOverview":     ok(apivalidate.Post(overview.ReadSiteOverview)),
 		"refreshSiteOverview":  api.Handle(http.StatusAccepted, false, apivalidate.Post(overview.RefreshSiteOverview)),
-		"readDocumentChunks":   ok(apivalidate.Post(search.ReadDocumentChunks)),
-		"createQueryEmbedding": ok(apivalidate.Post(search.CreateQueryEmbedding)),
-		"getBuild":             ok(apivalidate.Input(admin.GetBuild)),
-		"listBuilds":           ok(apivalidate.Input(admin.ListBuilds)),
-		"redactDiagnostics":    ok(apivalidate.Input(admin.RedactDiagnostics)),
+		"listDocumentTrees":    ok(apivalidate.Read(tree.ListDocumentTrees)),
+		"rebuildDocumentTrees": api.Handle(http.StatusAccepted, false, apivalidate.Post(tree.RebuildDocumentTrees)),
 	}
 }
 
@@ -72,14 +59,17 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	schema, err := gen.GetSwagger()
 	try.RejectIf(err != nil, platform.CodeIntegrityError, false, "本域HTTP合同不可读")
 	router := try.Value(apivalidate.NewServiceHandler(schema, platform.ServiceBoundaryConfig{Self: "knowledge", Anchors: anchors, Runtime: lifecycle.CachedRuntime(authority), OpenedDataEpoch: epoch, Authorize: authorize, MaxBodyBytes: 2 << 20, AllowedCallers: map[string][]string{
-		"readIndexConfig": {"portal"}, "putIndexConfig": {"portal"}, "readIndexOptions": {"portal"}, "createBuild": {"portal"}, "cancelBuild": {"portal"}, "listBuilds": {"portal"}, "getBuild": {"portal"}, "redactDiagnostics": {"portal"}, "searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "refreshSiteOverview": {"portal"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, ServiceActorCallers: map[string][]string{"searchKnowledge": {"qa"}, "readSections": {"qa"}, "readDocumentIndex": {"qa"}, "readDocumentChunks": {"qa"}, "readSiteOverview": {"qa"}, "createQueryEmbedding": {"qa"}, "readJobRecovery": {"jobs"}}, MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers))
+		"readDocumentTree": {"qa"}, "searchDocuments": {"qa"}, "readDocumentIndex": {"qa"}, "readSiteOverview": {"qa"},
+		"refreshSiteOverview": {"portal"}, "listDocumentTrees": {"portal"}, "rebuildDocumentTrees": {"portal"}, "readJobRecovery": {"jobs"}},
+		ServiceActorCallers:   map[string][]string{"readDocumentTree": {"qa"}, "searchDocuments": {"qa"}, "readDocumentIndex": {"qa"}, "readSiteOverview": {"qa"}, "readJobRecovery": {"jobs"}},
+		MaintenanceOperations: map[string]bool{"readJobRecovery": true}}, handlers))
 	present := map[string]bool{}
 	for _, task := range tasks {
 		if task.Run != nil {
 			present[task.Name] = true
 		}
 	}
-	for _, name := range []string{"knowledge.worker", "knowledge.events", "knowledge.outbox", "knowledge.recovery", "knowledge.gc"} {
+	for _, name := range []string{"knowledge.events", "knowledge.outbox", "knowledge.trees", "knowledge.overview"} {
 		try.RejectIf(!present[name], platform.CodeDependencyUnavailable, false, "本域完整后台入口尚未装配")
 	}
 	app.prepared = true

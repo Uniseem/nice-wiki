@@ -307,28 +307,6 @@ func modelInvokeSleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// ObserveInvocation仅观察原已知调用，供owner锁外恢复查询；没有Create或Cancel分支。
-func ObserveInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, invocationID platform.Identifier) (_ platform.GatewayInvocationSnapshot, caught error) {
-	defer try.Return(&caught)
-	reader, ok := client.(platform.CurrentInvocationReader)
-	try.RejectIf(!ok, platform.CodeUnsupportedCapability, false, "模型客户端缺当前权威只读能力")
-	try.RejectIf(invocationID == "", platform.CodeValidation, false, "原调用ID缺失")
-	outcome := platform.InvokeModelOutcome{InvocationID: invocationID}
-	try.Check(readCurrentGatewaySnapshot(ctx, reader, op, &outcome))
-	return *outcome.CurrentSnapshot, nil
-}
-
-// LookupModelInvocation仅按原完整请求和原键只读查找，原付费截止有效也不会Create。
-func LookupModelInvocation(ctx context.Context, client platform.GatewayClient, op platform.OperationContext, input platform.InvokeModelRequest) (_ platform.GatewayInvocationSnapshot, caught error) {
-	defer try.Return(&caught)
-	reader, ok := client.(platform.InvocationLookupReader)
-	try.RejectIf(!ok, platform.CodeUnsupportedCapability, false, "模型客户端缺原键只读查找能力")
-	try.RejectIf(input.IDempotencyKey == "" || len(input.IDempotencyKey) > maxIdempotency, platform.CodeValidation, false, "模型原键查找请求不完整")
-	read, cancel := gatewayReadContext(ctx, op)
-	defer cancel()
-	return reader.LookupInference(read, input.IDempotencyKey, input.Request)
-}
-
 // RawGatewayClient 是生成客户端的 HTTP 端口；签名由其传输层负责。
 type RawGatewayClient interface {
 	CreateInference(context.Context, any) (json.RawMessage, error)

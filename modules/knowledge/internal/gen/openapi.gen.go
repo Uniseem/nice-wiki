@@ -3,7 +3,6 @@ package gen
 
 import (
 	_ "embed"
-	"encoding/json"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/schema"
 	"time"
@@ -14,86 +13,6 @@ const (
 	Section  DocumentIndexEntryKind = "section"
 )
 
-type AdmissionPermit struct {
-	Action             string                  `json:"action"`
-	AdmissionId        Identifier              `json:"admissionId"`
-	Audience           AdmissionPermitAudience `json:"audience"`
-	DataEpoch          Identifier              `json:"dataEpoch"`
-	ExpiresAt          Timestamp               `json:"expiresAt"`
-	NetworkBudgetScope Identifier              `json:"networkBudgetScope"`
-	RequestId          Identifier              `json:"requestId"`
-	SessionBudgetScope Identifier              `json:"sessionBudgetScope"`
-	SubjectId          Identifier              `json:"subjectId"`
-	Token              string                  `json:"token"`
-}
-type AdmissionPermitAudience string
-type AssetRef struct {
-	AssetId   Identifier `json:"assetId"`
-	ByteSize  int        `json:"byteSize"`
-	MediaType string     `json:"mediaType"`
-	Sha256    Hash       `json:"sha256"`
-}
-type Block struct{ union json.RawMessage }
-type BlockRef struct {
-	BlockHash Hash                 `json:"blockHash"`
-	BlockId   Identifier           `json:"blockId"`
-	Document  PublishedRevisionRef `json:"document"`
-}
-type CancelBuildInput struct {
-	BuildId        Identifier `json:"buildId"`
-	IdempotencyKey string     `json:"idempotencyKey"`
-	Reason         string     `json:"reason"`
-}
-type CancelBuildResult struct {
-	Build IndexBuild `json:"build"`
-}
-type Candidate struct {
-	Chunk              Chunk   `json:"chunk"`
-	LexicalRank        int     `json:"lexicalRank"`
-	Score              float64 `json:"score"`
-	VectorRank         int     `json:"vectorRank"`
-	VisibilityRevision int     `json:"visibilityRevision"`
-}
-type Chunk struct {
-	Asset                    *AssetRef            `json:"asset,omitempty"`
-	Block                    BlockRef             `json:"block"`
-	ByteEnd                  int                  `json:"byteEnd"`
-	ByteStart                int                  `json:"byteStart"`
-	ChunkHash                Hash                 `json:"chunkHash"`
-	ChunkId                  Identifier           `json:"chunkId"`
-	ContextModelSnapshotHash *Hash                `json:"contextModelSnapshotHash,omitempty"`
-	ContextPrefix            *string              `json:"contextPrefix,omitempty"`
-	ContextVersionHash       *Hash                `json:"contextVersionHash,omitempty"`
-	Document                 PublishedRevisionRef `json:"document"`
-	EmbeddingTokenCount      *int                 `json:"embeddingTokenCount,omitempty"`
-	Ordinal                  int                  `json:"ordinal"`
-	SourceOffsets            []int                `json:"sourceOffsets"`
-	SourcePath               *string              `json:"sourcePath,omitempty"`
-	Text                     string               `json:"text"`
-	TokenCount               int                  `json:"tokenCount"`
-}
-type CreateBuildInput struct {
-	Document       PublishedRevisionRef `json:"document"`
-	Force          bool                 `json:"force"`
-	IdempotencyKey string               `json:"idempotencyKey"`
-}
-type CreateBuildResult struct {
-	Build IndexBuild `json:"build"`
-}
-type CreateQueryEmbeddingInput struct {
-	AdmissionPermit *AdmissionPermit `json:"admissionPermit,omitempty"`
-	IdempotencyKey  string           `json:"idempotencyKey"`
-	Query           string           `json:"query"`
-	Space           EmbeddingSpace   `json:"space"`
-}
-type CreateQueryEmbeddingResult struct {
-	Embedding QueryEmbedding `json:"embedding"`
-}
-type DocumentChunks struct {
-	Chunks     []Chunk    `json:"chunks"`
-	DocumentId Identifier `json:"documentId"`
-	Truncated  bool       `json:"truncated"`
-}
 type DocumentImportance struct {
 	DocumentId Identifier `json:"documentId"`
 	Weight     int        `json:"weight"`
@@ -108,60 +27,22 @@ type DocumentIndexEntry struct {
 	Title       string                 `json:"title"`
 }
 type DocumentIndexEntryKind string
-type GetBuildResult struct {
-	Build IndexBuild `json:"build"`
+type DocumentTreeStatus struct {
+	DocumentId Identifier              `json:"documentId"`
+	Failure    string                  `json:"failure"`
+	Sections   int                     `json:"sections"`
+	State      DocumentTreeStatusState `json:"state"`
+	Title      string                  `json:"title"`
+	UpdatedAt  Timestamp               `json:"updatedAt"`
 }
+type DocumentTreeStatusState string
 type Hash = string
 type Identifier = string
-type IndexBuild struct {
-	BuildId         Identifier           `json:"buildId"`
-	CompletedChunks int                  `json:"completedChunks"`
-	Document        PublishedRevisionRef `json:"document"`
-	FailureCode     *string              `json:"failureCode,omitempty"`
-	Generation      int                  `json:"generation"`
-	Space           EmbeddingSpace       `json:"space"`
-	State           IndexBuildState      `json:"state"`
-	TotalChunks     int                  `json:"totalChunks"`
-}
-type IndexBuildState string
-type IndexConfig struct {
-	ChunkTokens        int            `json:"chunkTokens"`
-	ConfigId           Identifier     `json:"configId"`
-	EmbeddingProfileId Identifier     `json:"embeddingProfileId"`
-	Enabled            bool           `json:"enabled"`
-	Language           string         `json:"language"`
-	OverlapTokens      int            `json:"overlapTokens"`
-	RerankProfileId    *Identifier    `json:"rerankProfileId,omitempty"`
-	Space              EmbeddingSpace `json:"space"`
-	Version            int            `json:"version"`
-}
-type ListBuildsResult struct {
-	Builds     []IndexBuild `json:"builds"`
-	NextCursor *string      `json:"nextCursor,omitempty"`
-}
-type PutIndexConfigInput struct {
-	Config          IndexConfig `json:"config"`
-	ExpectedVersion int         `json:"expectedVersion"`
-	IdempotencyKey  string      `json:"idempotencyKey"`
-}
-type PutIndexConfigResult struct {
-	Config IndexConfig `json:"config"`
-}
-type QueryEmbedding struct {
-	DataEpoch    Identifier     `json:"dataEpoch"`
-	InvocationId Identifier     `json:"invocationId"`
-	QueryHash    Hash           `json:"queryHash"`
-	Space        EmbeddingSpace `json:"space"`
-	Vector       []float64      `json:"vector"`
-	VectorHash   Hash           `json:"vectorHash"`
-}
-type ReadDocumentChunksInput struct {
-	DocumentIds   []Identifier `json:"documentIds"`
-	MaximumTokens int          `json:"maximumTokens"`
-}
-type ReadDocumentChunksResult struct {
-	Documents        []DocumentChunks `json:"documents"`
-	IndexVersionHash Hash             `json:"indexVersionHash"`
+type ListDocumentTreesResult struct {
+	Documents             []DocumentTreeStatus `json:"documents"`
+	RuntimeAvailable      bool                 `json:"runtimeAvailable"`
+	SiteOverview          string               `json:"siteOverview"`
+	SiteOverviewUpdatedAt *Timestamp           `json:"siteOverviewUpdatedAt,omitempty"`
 }
 type ReadDocumentIndexInput struct {
 	BudgetTokens   *int                  `json:"budgetTokens,omitempty"`
@@ -179,28 +60,31 @@ type ReadDocumentIndexResult struct {
 	NextGuideOffset *int                 `json:"nextGuideOffset,omitempty"`
 	VersionHash     Hash                 `json:"versionHash"`
 }
-type ReadIndexConfigResult struct {
-	Config  IndexConfig `json:"config"`
-	Version int         `json:"version"`
+type ReadDocumentTreeInput struct {
+	DocumentId Identifier `json:"documentId"`
 }
-type ReadSectionsInput struct {
-	ChunkIds     []Identifier           `json:"chunkIds"`
-	DocumentRefs []PublishedRevisionRef `json:"documentRefs"`
+type ReadDocumentTreeResult struct {
+	Description string                      `json:"description"`
+	DocumentId  Identifier                  `json:"documentId"`
+	LineCount   int                         `json:"lineCount"`
+	Nodes       []TreeNode                  `json:"nodes"`
+	Reference   *PublishedRevisionRef       `json:"reference,omitempty"`
+	State       ReadDocumentTreeResultState `json:"state"`
+	Title       string                      `json:"title"`
 }
-type ReadSectionsResult struct {
-	Chunks []Chunk `json:"chunks"`
-}
+type ReadDocumentTreeResultState string
 type ReadSiteOverviewInput = map[string]interface{}
 type ReadSiteOverviewResult struct {
 	EnglishOverview *string    `json:"englishOverview,omitempty"`
 	Overview        string     `json:"overview"`
 	UpdatedAt       *Timestamp `json:"updatedAt,omitempty"`
 }
-type RedactDiagnosticsResult struct {
-	BuildId Identifier `json:"buildId"`
-	Counts  []int      `json:"counts"`
-	SpaceId Hash       `json:"spaceId"`
-	State   string     `json:"state"`
+type RebuildDocumentTreesInput struct {
+	DocumentIds    *[]Identifier `json:"documentIds,omitempty"`
+	IdempotencyKey string        `json:"idempotencyKey"`
+}
+type RebuildDocumentTreesResult struct {
+	Queued int `json:"queued"`
 }
 type RefreshSiteOverviewInput struct {
 	IdempotencyKey string `json:"idempotencyKey"`
@@ -208,40 +92,37 @@ type RefreshSiteOverviewInput struct {
 type RefreshSiteOverviewResult struct {
 	Accepted bool `json:"accepted"`
 }
-type RetrieveInput struct {
-	AdmissionPermit *AdmissionPermit `json:"admissionPermit,omitempty"`
-	DocumentIds     *[]Identifier    `json:"documentIds,omitempty"`
-	Embedding       *QueryEmbedding  `json:"embedding,omitempty"`
-	Language        string           `json:"language"`
-	LexicalOnly     bool             `json:"lexicalOnly"`
-	MaximumTokens   int              `json:"maximumTokens"`
-	Query           string           `json:"query"`
-	SkipRerank      *bool            `json:"skipRerank,omitempty"`
-	Space           EmbeddingSpace   `json:"space"`
-}
-type RetrieveResult struct {
-	Result SearchResult `json:"result"`
-}
 type Revision = int
-type SearchResult struct {
-	Candidates       []Candidate    `json:"candidates"`
-	Degraded         bool           `json:"degraded"`
-	IndexVersionHash Hash           `json:"indexVersionHash"`
-	Space            EmbeddingSpace `json:"space"`
-	Truncated        bool           `json:"truncated"`
+type SearchDocumentsInput struct {
+	DocumentIds *[]Identifier `json:"documentIds,omitempty"`
+	Limit       *int          `json:"limit,omitempty"`
+	Query       string        `json:"query"`
+}
+type SearchDocumentsResult struct {
+	Hits []SearchHit `json:"hits"`
+}
+type SearchHit struct {
+	Blocks     []SectionBlock       `json:"blocks"`
+	DocumentId Identifier           `json:"documentId"`
+	Excerpt    string               `json:"excerpt"`
+	NodeId     string               `json:"nodeId"`
+	Reference  PublishedRevisionRef `json:"reference"`
+	Score      float32              `json:"score"`
+	Section    string               `json:"section"`
+	Title      string               `json:"title"`
+}
+type SectionBlock struct {
+	BlockId Identifier `json:"blockId"`
+	Text    string     `json:"text"`
 }
 type Timestamp = time.Time
-
-func (t Block) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
+type TreeNode struct {
+	LineNum int        `json:"lineNum"`
+	NodeId  string     `json:"nodeId"`
+	Nodes   []TreeNode `json:"nodes"`
+	Summary string     `json:"summary"`
+	Title   string     `json:"title"`
 }
-func (t *Block) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-type EmbeddingSpace schema.EmbeddingSpace
 type PublishedRevisionRef schema.PublishedRevisionRef
 
 //go:embed openapi.gen.json

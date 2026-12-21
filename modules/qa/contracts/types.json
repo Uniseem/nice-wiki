@@ -772,9 +772,6 @@
       ],
       "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
-    "QueryEmbedding": {
-      "$ref": "../../knowledge/contracts/types.json#/$defs/QueryEmbedding"
-    },
     "Identifier": {
       "$ref": "../../../contracts/common.schema.json#/$defs/Identifier"
     },
@@ -1349,76 +1346,6 @@
       ],
       "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
-    "LookupSemanticCacheInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "plan": {
-          "$ref": "#/$defs/QuestionPlan",
-          "description": "完整问题计划"
-        },
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding",
-          "description": "本轮复用向量"
-        },
-        "scopeHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "范围"
-        },
-        "mode": {
-          "type": "string",
-          "enum": [
-            "ai_equivalence",
-            "threshold"
-          ],
-          "description": "模式"
-        },
-        "threshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "阈值"
-        }
-      },
-      "required": [
-        "plan",
-        "embedding",
-        "scopeHash",
-        "mode",
-        "threshold"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "LookupSemanticCacheResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "entry": {
-          "$ref": "#/$defs/CacheEntry",
-          "description": "匹配"
-        },
-        "similarity": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "description": "相似度"
-        },
-        "hit": {
-          "type": "boolean",
-          "description": "命中"
-        },
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding",
-          "description": "原向量复用"
-        }
-      },
-      "required": [
-        "similarity",
-        "hit",
-        "embedding"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
     "ValidateCachedAnswerInput": {
       "type": "object",
       "additionalProperties": false,
@@ -1474,9 +1401,6 @@
           "$ref": "#/$defs/QaPolicy",
           "description": "策略"
         },
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding"
-        },
         "language": {
           "type": "string",
           "minLength": 1,
@@ -1509,15 +1433,14 @@
           "maxLength": 65536,
           "description": "内部上下文"
         },
-        "indexVersionHash": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
-          "description": "索引摘要"
+        "truncated": {
+          "type": "boolean",
+          "description": "是否因预算省略了命中"
         }
       },
       "required": [
         "citations",
-        "evidenceText",
-        "indexVersionHash"
+        "evidenceText"
       ],
       "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },
@@ -2967,41 +2890,6 @@
       "required": [
         "eligible",
         "reason"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "AcquireQueryEmbeddingInput": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "canonicalQuestion": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 65536,
-          "description": "完整基准查询"
-        },
-        "space": {
-          "$ref": "../../../contracts/common.schema.json#/$defs/EmbeddingSpace",
-          "description": "空间"
-        }
-      },
-      "required": [
-        "canonicalQuestion",
-        "space"
-      ],
-      "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
-    },
-    "AcquireQueryEmbeddingResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "embedding": {
-          "$ref": "#/$defs/QueryEmbedding",
-          "description": "一次向量结果"
-        }
-      },
-      "required": [
-        "embedding"
       ],
       "description": "封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。"
     },

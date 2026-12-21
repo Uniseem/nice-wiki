@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 56 个：手写 43、UI 2、生成 4、配置 6、迁移 1。函数 96 个：约束 33，参考 63。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 54 个：手写 41、UI 2、生成 4、配置 6、迁移 1。函数 94 个：约束 33，参考 61。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -35,7 +35,6 @@
 | `modules/qa/internal/events/outbox.go` | 手写 | 发布问答脱敏事件所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `qa.PublishOutbox` |
 | `modules/qa/internal/runtime/prune.go` | 手写 | 清理到期记录所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `qa.PruneExpiredRecords`（参考）、`qa.RedactConversation`（参考） |
 | `modules/qa/internal/context/page.go` | 手写 | 验证当前页面上下文所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `qa.ResolveCurrentPageHint`（参考） |
-| `modules/qa/internal/answer/inspect.go` | 手写 | 快速检索员有限核查所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `qa.InspectEvidence`（参考） |
 | `modules/qa/internal/cache/localized.go` | 手写 | 保存缓存的多语言回答所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | 无 |
 | `modules/qa/internal/runtime/worker.go` | 手写 | 主动领取本域持久任务所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `qa.RunWorker` |
 | `modules/qa/deploy/service.config.json` | 配置 | 未来非敏感配置：serviceId、listenAddress、privateDataDirectory、dependency URLs、timeout；secret仅部署引用；本阶段不创建。；启动职责：ServiceConfig默认值/严格字段及CLI>env>file>defaults覆盖；现有配置文件扩展基础启动字段而不重复维护；secret仅ref | 无 |
@@ -59,6 +58,5 @@
 | `modules/qa/internal/admin/policy.go` | 手写 | 读取问答策略 | `qa.ReadQaPolicy`、`qa.ReadPublicCapability` |
 | `modules/qa/web/src/index.tsx` | UI | 问答管理：策略、问答记录与精选、答案缓存、调试台 | `qa.QaPage` |
 | `modules/qa/web/src/island/index.tsx` | UI | 公开页问答岛：文档页右下角的问答面板，独立问答页用同一会话的内嵌形态（QaInline） | `qa.QaFloating` |
-| `modules/qa/internal/answer/query-embedding.go` | 手写 | Agent和站点搜索的查询向量，仅复用单次请求幂等结果，不缓存答案 | `qa.AcquireQueryEmbedding`（参考） |
 | `modules/qa/internal/answer/abuse.go` | 手写 | Agent结构化滥用报告 | `qa.reportAgentAbuse`（参考） |
 | `modules/qa/internal/suggest/suggest.go` | 手写 | 每日推荐问题：定点出题、预先缓存回答、后台调整与访客读取 | `qa.ListSuggestions`、`qa.UpdateSuggestions`、`qa.ListPublicSuggestions`、`qa.RecordSuggestionClick`、`qa.RefreshSuggestions` |

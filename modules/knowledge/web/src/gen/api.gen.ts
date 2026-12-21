@@ -4,194 +4,6 @@
  */
 
 export interface paths {
-    "/v1/index-config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取索引配置
-         * @description 读取索引配置
-         */
-        get: operations["readIndexConfig"];
-        /**
-         * 更新索引配置
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        put: operations["putIndexConfig"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/builds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 列入库任务
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        get: operations["listBuilds"];
-        put?: never;
-        /**
-         * 人工或事件申请构建
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["createBuild"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/builds/{buildId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取入库状态
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        get: operations["getBuild"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/builds/{buildId}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 取消入库链路
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["cancelBuild"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/retrievals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 统一混合检索
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["searchKnowledge"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/builds/{buildId}/diagnostics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 返回安全诊断
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 knowledge.manage；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        get: operations["redactDiagnostics"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/sections:read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 按引用读取证据片段
-         * @description 返回当前活动证据块及完整逐UTF8字节sourceOffsets，所有来源经content权威校验。
-         */
-        post: operations["readSections"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/evidence:inspect": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 快速检索员有限核查
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["inspectEvidence"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/query-embeddings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 统一生成并复用查询嵌入
-         * @description 可信OperationContext从已验证网关/服务传递；public输入不可设置costClass。权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-         */
-        post: operations["createQueryEmbedding"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -218,26 +30,6 @@ export interface paths {
         };
         /** 本域启动/恢复就绪 */
         get: operations["ready"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/index-options": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 读取知识管理真实选项
-         * @description 供现有配置和手工构建选择真实档位、完整空间和发布引用，不接受用户手填hash/epoch
-         */
-        get: operations["readIndexOptions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -286,26 +78,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/document-chunks:read": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 按文档读取全部分块
-         * @description 从活动索引按文内顺序读出指定文档的全部分块，供问答把路由选中的文档整篇交给回答模型；按调用方给的词元预算依次装入，装不下的文档截断。只读，不调模型。
-         */
-        post: operations["readDocumentChunks"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/site-overview:read": {
         parameters: {
             query?: never;
@@ -346,6 +118,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/document-tree:read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 读取文档的PageIndex章节树
+         * @description 返回一篇已发布文档由PageIndex建好的章节树（标题、节点ID、行号、摘要），不含正文；还没建好时返回空结构并标出状态。只读，不调模型。
+         */
+        post: operations["readDocumentTree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 按关键词检索PageIndex章节
+         * @description 在全部已建树文档的章节标题、摘要和正文里做关键词检索（中日韩按双字切分），返回命中章节与原文块。只读，不调模型。
+         */
+        post: operations["searchDocuments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-trees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出文档的PageIndex建树状态
+         * @description 后台查看每篇已发布文档的PageIndex建树状态、章节数和最近失败原因。权限 knowledge.manage。
+         */
+        get: operations["listDocumentTrees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-trees:rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 重新建PageIndex章节树
+         * @description 把指定文档（不指定则全部已发布文档）的章节树标为待建，由后台按PageIndex重新建树；正文没变的文档也会重建。权限 knowledge.manage。
+         */
+        post: operations["rebuildDocumentTrees"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -353,11 +205,8 @@ export interface components {
         CreateInvocationResult: components["schemas"]["types_CreateInvocationResult"];
         CancelInvocationResult: components["schemas"]["types_CancelInvocationResult"];
         StreamEvent: components["schemas"]["types_StreamEvent"];
-        ContentValidatePublicationsResult: components["schemas"]["ValidatePublicationsResult"];
         GatewayReadModelsResult: components["schemas"]["ReadModelsResult"];
         GatewayReadProfilesResult: components["schemas"]["ReadProfilesResult"];
-        JobsCreateJobResult: components["schemas"]["CreateJobResult"];
-        JobsCancelJobResult: components["schemas"]["RequestCancelResult"];
         ContentReadPublishedRevisionResult: components["schemas"]["ReadPublishedRevisionResult"];
         PublicationChangedPayload: components["schemas"]["types_PublicationChangedPayload"];
         PublicationWithdrawnPayload: components["schemas"]["types_PublicationWithdrawnPayload"];
@@ -367,71 +216,30 @@ export interface components {
         GatewayTokenizeTextResult: components["schemas"]["TokenizeTextResult"];
         SiteConfigReadSiteConfigResult: components["schemas"]["ReadSiteConfigResult"];
         GatewayReadTaskAssignmentsResult: components["schemas"]["ReadTaskAssignmentsResult"];
-        JobsClaimJobResult: components["schemas"]["ClaimJobResult"];
-        JobsStartJobResult: components["schemas"]["StartJobResult"];
-        JobsHeartbeatJobResult: components["schemas"]["HeartbeatJobResult"];
-        JobsCheckLeaseResult: components["schemas"]["CheckLeaseResult"];
-        JobsCompleteJobResult: components["schemas"]["CompleteJobResult"];
-        JobsFailJobResult: components["schemas"]["FailJobResult"];
-        MemoryResolveContextResult: components["schemas"]["ResolveContextResult"];
         GetInvocationResult: components["schemas"]["types_GetInvocationResult"];
         LookupInvocationResult: components["schemas"]["types_LookupInvocationResult"];
-        JobsReadJobResult: components["schemas"]["ReadJobResult"];
         GatewayResolveTaskRouteResult: components["schemas"]["ResolveRouteResult"];
-        /** @description 系统生成的不透明 ID，不含个人信息 */
-        Identifier: string;
-        /** @description SHA-256 小写十六进制 */
-        Hash: string;
-        /** @description 供应方、模型版本、维度与预处理版本共同定义空间；不同空间不得比相似度 */
-        EmbeddingSpace: {
-            /** @description 完整嵌入空间唯一ID */
-            spaceId: components["schemas"]["Hash"];
-            /** @description 供应方稳定标识 */
-            provider: string;
-            /** @description 供应方模型版本，不只用展示名 */
-            modelVersion: string;
-            /** @description 向量维度正整数 */
-            dimensions: number;
-            /** @description 规范预处理算法版本 */
-            preprocessingVersion: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        IndexConfig: {
-            /** @description 配置ID */
-            configId: components["schemas"]["Identifier"];
-            /** @description CAS版本 */
-            version: number;
-            /** @description 入库启用 */
-            enabled: boolean;
-            /** @description 嵌入档位 */
-            embeddingProfileId: components["schemas"]["Identifier"];
-            /** @description 不可变空间 */
-            space: components["schemas"]["EmbeddingSpace"];
+        /** @description 服务版本、存活/就绪与能力状态，输出脱敏说明 */
+        HealthStatus: {
+            /** @description HealthStatus.module；按类型、枚举及required约束使用 */
+            module: string;
+            /** @description 对象或协议版本 */
+            version: string;
             /**
-             * @description 默认512范围128..1024
-             * @default 512
+             * @description HTTP状态码
+             * @enum {unknown}
              */
-            chunkTokens: number;
-            /**
-             * @description 默认64范围0..128
-             * @default 64
-             */
-            overlapTokens: number;
-            /** @description BCP47源语言 */
-            language: string;
-            /** @description 兼容可选QA费用类别的原生rerank档位；未配置时按可信QA类别真实fast/chat重排，不能用background档位改记费用 */
-            rerankProfileId?: components["schemas"]["Identifier"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        PutIndexConfigResult: {
-            /** @description 新版本 */
-            config: components["schemas"]["IndexConfig"];
+            status: "ready" | "degraded" | "unavailable";
+            /** @description 按配置已启用或缺失的业务能力 */
+            capabilities: string[];
         };
         /**
          * @description ErrorCode的公共协议类型；字段及范围按本schema
          * @enum {string}
          */
         ErrorCode: "VALIDATION" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "GONE" | "CONFLICT" | "VERSION_MISMATCH" | "LOCKED" | "UNSUPPORTED_SCHEMA" | "UNSUPPORTED_CAPABILITY" | "RATE_LIMITED" | "BUDGET_EXCEEDED" | "CANCELLED" | "DEADLINE_EXCEEDED" | "DEPENDENCY_UNAVAILABLE" | "STALE_RESULT" | "INTEGRITY_ERROR" | "INTERNAL" | "CHALLENGE_REQUIRED" | "INVOCATION_NOT_ACCEPTED";
+        /** @description 系统生成的不透明 ID，不含个人信息 */
+        Identifier: string;
         /** @description FieldIssue的公共协议类型；字段及范围按本schema */
         FieldIssue: {
             /** @description 字段路径，不包含字段值 */
@@ -458,369 +266,8 @@ export interface components {
             /** @description 逐字段输入错误，不能回显秘密原值 */
             issues?: components["schemas"]["FieldIssue"][];
         };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        PutIndexConfigInput: {
-            /** @description 新配置 */
-            config: components["schemas"]["IndexConfig"];
-            /** @description 旧版本 */
-            expectedVersion: number;
-            /** @description 幂等键 */
-            idempotencyKey: string;
-        };
-        /** @description 读取索引配置的结果；不含密钥 */
-        ReadIndexConfigResult: {
-            /** @description 当前索引配置 */
-            config: components["schemas"]["IndexConfig"];
-            /** @description 配置版本，用于CAS */
-            version: number;
-        };
         /** @description 对象单调修订号 */
         Revision: number;
-        /** @description 不可变发布修订引用；document/revision/contentHash/schema/dataEpoch共同验证 */
-        PublishedRevisionRef: {
-            /** @description 稳定文档ID */
-            documentId: components["schemas"]["Identifier"];
-            /** @description 不可变发布修订ID */
-            publishedRevisionId: components["schemas"]["Identifier"];
-            /** @description 单调非负修订号 */
-            revision: components["schemas"]["Revision"];
-            /** @description 规范正文SHA256 */
-            contentHash: components["schemas"]["Hash"];
-            /** @description 内容格式正整数版本，变化必须迁移 */
-            schemaVersion: number;
-            /** @description 当前业务数据代次 */
-            dataEpoch: components["schemas"]["Identifier"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        IndexBuild: {
-            /** @description 构建ID */
-            buildId: components["schemas"]["Identifier"];
-            /** @description 发布引用 */
-            document: components["schemas"]["PublishedRevisionRef"];
-            /** @description 嵌入空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /**
-             * @description 构建状态
-             * @enum {string}
-             */
-            state: "queued" | "fetching" | "extracting" | "chunking" | "embedding" | "validating" | "active" | "cancelled" | "failed" | "superseded";
-            /** @description staging代数 */
-            generation: number;
-            /** @description 完成数量 */
-            completedChunks: number;
-            /** @description 总数 */
-            totalChunks: number;
-            /** @description 安全错误码 */
-            failureCode?: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CreateBuildResult: {
-            /** @description queued构建 */
-            build: components["schemas"]["IndexBuild"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CreateBuildInput: {
-            /** @description 发布引用 */
-            document: components["schemas"]["PublishedRevisionRef"];
-            /** @description 是否同revision重建 */
-            force: boolean;
-            /** @description 幂等键 */
-            idempotencyKey: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ListBuildsResult: {
-            /** @description 状态记录 */
-            builds: components["schemas"]["IndexBuild"][];
-            /** @description 下一页 */
-            nextCursor?: string;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        GetBuildResult: {
-            /** @description 状态 */
-            build: components["schemas"]["IndexBuild"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CancelBuildResult: {
-            /** @description 取消状态 */
-            build: components["schemas"]["IndexBuild"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CancelBuildInput: {
-            /** @description 构建 */
-            buildId: components["schemas"]["Identifier"];
-            /** @description 取消原因 */
-            reason: string;
-            /** @description 幂等键 */
-            idempotencyKey: string;
-        };
-        /** @description 同一发布修订内的稳定块引用，附块内容哈希 */
-        BlockRef: {
-            /** @description 块所属不可变发布修订引用 */
-            document: components["schemas"]["PublishedRevisionRef"];
-            /** @description 文档内稳定唯一块ID */
-            blockId: components["schemas"]["Identifier"];
-            /** @description 规范块内容SHA256 */
-            blockHash: components["schemas"]["Hash"];
-        };
-        /** @description 资源身份、哈希、媒体类型与字节数；通过media受控读取 */
-        AssetRef: {
-            /** @description media资源稳定ID */
-            assetId: components["schemas"]["Identifier"];
-            /** @description 完整字节内容SHA256 */
-            sha256: components["schemas"]["Hash"];
-            /** @description 规范媒体类型，按允许集验证 */
-            mediaType: string;
-            /** @description 完整对象字节数，读取结束复核 */
-            byteSize: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        Chunk: {
-            /** @description 分块ID */
-            chunkId: components["schemas"]["Identifier"];
-            /** @description 权威来源 */
-            document: components["schemas"]["PublishedRevisionRef"];
-            /** @description 源块 */
-            block: components["schemas"]["BlockRef"];
-            /** @description 文内序号 */
-            ordinal: number;
-            /** @description 规范文本hash */
-            chunkHash: components["schemas"]["Hash"];
-            /** @description 仅内部检索正文 */
-            text: string;
-            /** @description 分块token */
-            tokenCount: number;
-            /** @description 源UTF8起点 */
-            byteStart: number;
-            /** @description 排他终点 */
-            byteEnd: number;
-            /** @description 资源派生来源 */
-            asset?: components["schemas"]["AssetRef"];
-            /** @description 与text的每个UTF-8字节等长；值是本源块原始UTF-8字节起点，单调且处于byteStart..byteEnd */
-            sourceOffsets: number[];
-            /** @description 新片段的真实content叶或不可变提取文本路径；缺失兼容旧整块映射，含asset时sourceOffsets映射该提取原文本，不伪装为人工正文 */
-            sourcePath?: string;
-            /** @description 机器派生背景，仅检索使用，不当作人工引文或改原偏移 */
-            contextPrefix?: string;
-            /** @description 整篇源/任务记忆/模型声明的固定机器背景版本 */
-            contextVersionHash?: components["schemas"]["Hash"];
-            /** @description contextPrefix+换行+原text经固定空间真实BPE的完整token计数，原tokenCount仍指源片段 */
-            embeddingTokenCount?: number;
-            /** @description MG真正resultAttemptId指向的opaque模型快照证明；不从attempt.state猜 */
-            contextModelSnapshotHash?: components["schemas"]["Hash"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        Candidate: {
-            /** @description 分块 */
-            chunk: components["schemas"]["Chunk"];
-            /** @description 词项名次0为缺失 */
-            lexicalRank: number;
-            /** @description 向量名次0为缺失 */
-            vectorRank: number;
-            /**
-             * Format: double
-             * @description RRF分数
-             */
-            score: number;
-            /** @description 权威可见性代数 */
-            visibilityRevision: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        SearchResult: {
-            /** @description 可引用材料 */
-            candidates: components["schemas"]["Candidate"][];
-            /** @description 所用空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description 所有active版本摘要 */
-            indexVersionHash: components["schemas"]["Hash"];
-            /** @description 是否词项降级 */
-            degraded: boolean;
-            /** @description 预算是否截断 */
-            truncated: boolean;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        RetrieveResult: {
-            /** @description 可引用结果 */
-            result: components["schemas"]["SearchResult"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        QueryEmbedding: {
-            /** @description 规范基准查询 */
-            queryHash: components["schemas"]["Hash"];
-            /** @description 完整空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description 向量 */
-            vector: number[];
-            /** @description 向量摘要 */
-            vectorHash: components["schemas"]["Hash"];
-            /** @description 原MG调用 */
-            invocationId: components["schemas"]["Identifier"];
-            /** @description 代际 */
-            dataEpoch: components["schemas"]["Identifier"];
-        };
-        /**
-         * Format: date-time
-         * @description RFC3339 UTC 时间
-         */
-        Timestamp: string;
-        /** @description guard分配元数据；token空表示未消费。仅消费后的QA许可具有nw-admission-v1签名并可提交MG。签名覆盖全部字段，MG仍核原根/代次/QA动作；免费语言提示从不签模型token。 */
-        AdmissionPermit: {
-            /** @description 准入记录稳定ID */
-            admissionId: components["schemas"]["Identifier"];
-            /** @description 原QA问题的稳定RootOperationID；不是当前RPC的追踪RequestID */
-            requestId: components["schemas"]["Identifier"];
-            /** @description 经验证的主体ID */
-            subjectId: components["schemas"]["Identifier"];
-            /** @description 许可动作，必须与消费场景一致 */
-            action: string;
-            /** @description mint分配阶段为空串，不构成模型凭证；仅QA按原根持久消费后签发非空凭证，禁止记录 */
-            token: string;
-            /** @description 凭证/租约到期UTC时刻；到期拒绝，不自动续命 */
-            expiresAt: components["schemas"]["Timestamp"];
-            /** @description guard签名的伪名会话费用作用域；所有本轮子调用必须继承，客户端不能自选 */
-            sessionBudgetScope: components["schemas"]["Identifier"];
-            /** @description guard签名的伪名网络费用作用域；IPv6按/64，原始IP不进入许可或账本 */
-            networkBudgetScope: components["schemas"]["Identifier"];
-            /** @description 当前数据代次；恢复换代后旧许可失效 */
-            dataEpoch: components["schemas"]["Identifier"];
-            /**
-             * @description 费用许可仅由统一模型网关使用
-             * @constant
-             */
-            audience: "model-gateway";
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        RetrieveInput: {
-            /** @description 完整基准语言查询 */
-            query: string;
-            /** @description 必须基准语言 */
-            language: string;
-            /** @description 空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description QA本轮可复用向量 */
-            embedding?: components["schemas"]["QueryEmbedding"];
-            /** @description 材料预算 */
-            maximumTokens: number;
-            /** @description 显式词项 */
-            lexicalOnly: boolean;
-            /** @description 访客全文搜索：不调用重排模型，按关键词与向量融合后的排名返回；省略时照常重排 */
-            skipRerank?: boolean;
-            /** @description 问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。 */
-            admissionPermit?: components["schemas"]["AdmissionPermit"];
-            /** @description 只在这些文档里检索（问答按文档路由选出）；省略时全站检索 */
-            documentIds?: components["schemas"]["Identifier"][];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        RedactDiagnosticsResult: {
-            /** @description 构建 */
-            buildId: components["schemas"]["Identifier"];
-            /** @description 状态 */
-            state: string;
-            /** @description 分块向量词项计数 */
-            counts: number[];
-            /** @description 空间摘要 */
-            spaceId: components["schemas"]["Hash"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ReadSectionsResult: {
-            /** @description 当前可见分块 */
-            chunks: components["schemas"]["Chunk"][];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ReadSectionsInput: {
-            /** @description 最多20个检索块 */
-            chunkIds: components["schemas"]["Identifier"][];
-            /** @description 调用所见来源 */
-            documentRefs: components["schemas"]["PublishedRevisionRef"][];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        InspectEvidenceResult: {
-            /** @description 相关ID */
-            selectedIds: components["schemas"]["Identifier"][];
-            /** @description 最多剩余子查询 */
-            additionalQueries: string[];
-            /** @description 需展开小节 */
-            expandSectionIds: components["schemas"]["Identifier"][];
-            /** @description 停止 */
-            finished: boolean;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        types_QuestionPlan: {
-            /** @description 原问题 */
-            originalQuestion: string;
-            /** @description 完整基准语言问题 */
-            canonicalQuestion: string;
-            /** @description 旧计划兼容字段；当前前置改写和缓存匹配不再需要英文译文 */
-            englishQuestion?: string;
-            /** @description 回答语言 */
-            visitorLanguage: string;
-            /** @description 意思完整且无需缺失指代 */
-            complete: boolean;
-            /** @description 完整非个人化且非敏感动态问题 */
-            cacheEligible: boolean;
-            /** @description 最多4个完整子问题 */
-            subqueries: string[];
-            /**
-             * @description 类型
-             * @enum {string}
-             */
-            classification: "smalltalk" | "out_of_scope" | "simple" | "complex" | "needs_clarification";
-            /**
-             * @description 并入前置模型风险
-             * @enum {string}
-             */
-            risk: "normal" | "suspicious" | "abusive";
-            /** @description 当前页历史及记忆摘要 */
-            contextFingerprint: components["schemas"]["Hash"];
-            /**
-             * @description 仅可信qa.preflight Planner输出：所有代词/省略的主体与来源已落实为独立canonicalQuestion；缺失按false，不从浏览器接受
-             * @default false
-             */
-            resolvedReferences: boolean;
-        };
-        QuestionPlan: components["schemas"]["types_QuestionPlan"];
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        InspectEvidenceInput: {
-            /** @description 问题计划 */
-            plan: components["schemas"]["QuestionPlan"];
-            /** @description knowledge候选 */
-            candidateIds: components["schemas"]["Identifier"][];
-            /** @description 1..3 */
-            round: number;
-            /** @description 0..5 */
-            toolCallsUsed: number;
-            /** @description 问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。 */
-            admissionPermit?: components["schemas"]["AdmissionPermit"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CreateQueryEmbeddingResult: {
-            /** @description 可复用向量 */
-            embedding: components["schemas"]["QueryEmbedding"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CreateQueryEmbeddingInput: {
-            /** @description 完整基准查询 */
-            query: string;
-            /** @description 空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description rootOperation/queryHash/space一致键 */
-            idempotencyKey: string;
-            /** @description 问答费用分支必须传递本轮已消费签名许可，绑定原访客与rootOperationId；后台费用分支省略。 */
-            admissionPermit?: components["schemas"]["AdmissionPermit"];
-        };
-        /** @description 服务版本、存活/就绪与能力状态，输出脱敏说明 */
-        HealthStatus: {
-            /** @description HealthStatus.module；按类型、枚举及required约束使用 */
-            module: string;
-            /** @description 对象或协议版本 */
-            version: string;
-            /**
-             * @description HTTP状态码
-             * @enum {unknown}
-             */
-            status: "ready" | "degraded" | "unavailable";
-            /** @description 按配置已启用或缺失的业务能力 */
-            capabilities: string[];
-        };
         /** @description 就绪响应不含secret、服务端点、IP或问答正文 */
         ServiceReadiness: {
             health: components["schemas"]["HealthStatus"];
@@ -838,45 +285,8 @@ export interface components {
             /** @description 恢复/备份协调实际安全点，不能仅等任务调度暂停 */
             safePoint: boolean;
         };
-        /**
-         * @description 可信服务上下文决定，公开请求不能指定
-         * @enum {string}
-         */
-        CostClass: "qa" | "background" | "admin-probe";
-        IndexProfileOption: {
-            profileId: components["schemas"]["Identifier"];
-            /** @enum {string} */
-            tier: "embedding" | "rerank" | "fast";
-            costClass: components["schemas"]["CostClass"];
-            label: string;
-            modelId?: components["schemas"]["Identifier"];
-            space?: components["schemas"]["EmbeddingSpace"];
-            usable: boolean;
-            reasonCode?: string;
-        };
-        IndexDocumentOption: {
-            documentId: components["schemas"]["Identifier"];
-            title: string;
-            reference: components["schemas"]["PublishedRevisionRef"];
-            visibilityRevision: components["schemas"]["Revision"];
-        };
-        /** @description 既有知识管理流程的真实安全选项；权威不可达明确unavailable，不能把未知目录伪装为空成功 */
-        ReadIndexOptionsResult: {
-            baseLanguage: string;
-            /** @enum {string} */
-            modelsState: "ready" | "unavailable";
-            /** @enum {string} */
-            documentsState: "ready" | "unavailable";
-            modelErrorCode?: string;
-            documentErrorCode?: string;
-            profiles: components["schemas"]["IndexProfileOption"][];
-            documents: components["schemas"]["IndexDocumentOption"][];
-            treeRevision?: components["schemas"]["Revision"];
-            /** @description 当前全站概括；没生成过为空 */
-            siteOverview?: string;
-            /** @description 全站概括生成时间 */
-            siteOverviewUpdatedAt?: components["schemas"]["Timestamp"];
-        };
+        /** @description SHA-256 小写十六进制 */
+        Hash: string;
         /** @description 所属服务提供的不可变受控对象，按sha256与byteSize验证，不是任意磁盘路径 */
         ObjectRef: {
             /** @description 模块 slug */
@@ -969,29 +379,12 @@ export interface components {
             /** @description 只生成当前层AGENTS.md分页导航，不返回全站旧式index.md和路由选项；agent浏览使用。 */
             guideOnly?: boolean;
         };
-        /** @description 一篇文档按文内顺序的分块 */
-        DocumentChunks: {
-            documentId: components["schemas"]["Identifier"];
-            /** @description 按文内顺序；超出预算的部分不含 */
-            chunks: components["schemas"]["Chunk"][];
-            /** @description 预算不够，后面的分块没有给出 */
-            truncated: boolean;
-        };
-        /** @description 按文档读取的分块 */
-        ReadDocumentChunksResult: {
-            /** @description 按请求顺序；没有索引或已撤回的文档不出现 */
-            documents: components["schemas"]["DocumentChunks"][];
-            /** @description 读取所用活动索引版本 */
-            indexVersionHash: components["schemas"]["Hash"];
-        };
-        /** @description 按文档读取全部分块 */
-        ReadDocumentChunksInput: {
-            /** @description 要读的文档，按优先顺序；预算先给排在前面的文档 */
-            documentIds: components["schemas"]["Identifier"][];
-            /** @description 所有文档分块 tokenCount 合计上限 */
-            maximumTokens: number;
-        };
-        /** @description 全站概括：由各文档的层级摘要自下而上合成，基准语言，不超过3000字 */
+        /**
+         * Format: date-time
+         * @description RFC3339 UTC 时间
+         */
+        Timestamp: string;
+        /** @description 全站概括：由各文档的PageIndex文档描述合成，基准语言，不超过3000字 */
         ReadSiteOverviewResult: {
             /** @description 全站概括；还没生成时为空字符串 */
             overview: string;
@@ -1012,6 +405,136 @@ export interface components {
             /** @description 幂等键 */
             idempotencyKey: string;
         };
+        /** @description 不可变发布修订引用；document/revision/contentHash/schema/dataEpoch共同验证 */
+        PublishedRevisionRef: {
+            /** @description 稳定文档ID */
+            documentId: components["schemas"]["Identifier"];
+            /** @description 不可变发布修订ID */
+            publishedRevisionId: components["schemas"]["Identifier"];
+            /** @description 单调非负修订号 */
+            revision: components["schemas"]["Revision"];
+            /** @description 规范正文SHA256 */
+            contentHash: components["schemas"]["Hash"];
+            /** @description 内容格式正整数版本，变化必须迁移 */
+            schemaVersion: number;
+            /** @description 当前业务数据代次 */
+            dataEpoch: components["schemas"]["Identifier"];
+        };
+        /** @description PageIndex章节树节点（md_to_tree输出） */
+        TreeNode: {
+            /** @description PageIndex节点ID */
+            nodeId: string;
+            /** @description 章节标题 */
+            title: string;
+            /** @description 在建树Markdown里的起始行 */
+            lineNum: number;
+            /** @description 章节摘要；有子章节时是本节开头部分的摘要 */
+            summary: string;
+            /** @description 子章节 */
+            nodes: components["schemas"]["TreeNode"][];
+        };
+        /** @description 一篇文档的PageIndex章节树 */
+        ReadDocumentTreeResult: {
+            documentId: components["schemas"]["Identifier"];
+            reference?: components["schemas"]["PublishedRevisionRef"];
+            /**
+             * @description ready已建好；pending排队中；failed建树失败；missing不是已发布文档
+             * @enum {string}
+             */
+            state: "ready" | "pending" | "failed" | "missing";
+            /** @description 文档标题 */
+            title: string;
+            /** @description 文档一句话描述 */
+            description: string;
+            /** @description 建树Markdown总行数 */
+            lineCount: number;
+            /** @description 顶层章节 */
+            nodes: components["schemas"]["TreeNode"][];
+        };
+        /** @description 读取一篇文档的章节树 */
+        ReadDocumentTreeInput: {
+            documentId: components["schemas"]["Identifier"];
+        };
+        /** @description 章节覆盖的一个原文块 */
+        SectionBlock: {
+            blockId: components["schemas"]["Identifier"];
+            /** @description 块的Markdown文字 */
+            text: string;
+        };
+        /** @description 命中的一个章节 */
+        SearchHit: {
+            documentId: components["schemas"]["Identifier"];
+            reference: components["schemas"]["PublishedRevisionRef"];
+            /** @description 文档标题 */
+            title: string;
+            /** @description 节点ID */
+            nodeId: string;
+            /** @description 章节标题 */
+            section: string;
+            /** @description 命中处附近的节选 */
+            excerpt: string;
+            /** @description 章节覆盖的原文块 */
+            blocks: components["schemas"]["SectionBlock"][];
+            /** @description 相关度，越大越相关 */
+            score: number;
+        };
+        /** @description 检索结果 */
+        SearchDocumentsResult: {
+            /** @description 按相关度降序 */
+            hits: components["schemas"]["SearchHit"][];
+        };
+        /** @description 关键词检索章节 */
+        SearchDocumentsInput: {
+            /** @description 检索词 */
+            query: string;
+            /** @description 只在这些文档里检索；不给则全部 */
+            documentIds?: components["schemas"]["Identifier"][];
+            /** @description 最多返回的章节数，默认8 */
+            limit?: number;
+        };
+        /** @description 一篇文档的建树状态 */
+        DocumentTreeStatus: {
+            documentId: components["schemas"]["Identifier"];
+            /** @description 文档标题 */
+            title: string;
+            /**
+             * @description 建树状态
+             * @enum {string}
+             */
+            state: "ready" | "pending" | "failed";
+            /** @description 章节数 */
+            sections: number;
+            /** @description 最近失败原因 */
+            failure: string;
+            updatedAt: components["schemas"]["Timestamp"];
+        };
+        /** @description 全部已发布文档的建树状态 */
+        ListDocumentTreesResult: {
+            /** @description 按发布树顺序 */
+            documents: components["schemas"]["DocumentTreeStatus"][];
+            /** @description 发布文件是否内嵌PageIndex运行时 */
+            runtimeAvailable: boolean;
+            /** @description 全站概括 */
+            siteOverview: string;
+            siteOverviewUpdatedAt?: components["schemas"]["Timestamp"];
+        };
+        /** @description 已排队 */
+        RebuildDocumentTreesResult: {
+            /** @description 排队重建的文档数 */
+            queued: number;
+        };
+        /** @description 重建章节树 */
+        RebuildDocumentTreesInput: {
+            /** @description 要重建的文档；不给则全部 */
+            documentIds?: components["schemas"]["Identifier"][];
+            /** @description 幂等键 */
+            idempotencyKey: string;
+        };
+        /**
+         * @description 可信服务上下文决定，公开请求不能指定
+         * @enum {string}
+         */
+        CostClass: "qa" | "background" | "admin-probe";
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Attempt: {
             /** @description 尝试ID */
@@ -1115,6 +638,19 @@ export interface components {
             /** @description 取消状态 */
             invocation: components["schemas"]["Invocation"];
         };
+        /** @description 供应方、模型版本、维度与预处理版本共同定义空间；不同空间不得比相似度 */
+        EmbeddingSpace: {
+            /** @description 完整嵌入空间唯一ID */
+            spaceId: components["schemas"]["Hash"];
+            /** @description 供应方稳定标识 */
+            provider: string;
+            /** @description 供应方模型版本，不只用展示名 */
+            modelVersion: string;
+            /** @description 向量维度正整数 */
+            dimensions: number;
+            /** @description 规范预处理算法版本 */
+            preprocessingVersion: string;
+        };
         /** @description 模型提出的一次工具调用；仅在完整结束且参数为JSON对象后交业务域执行。signature原样保留供应方的工具思考签名。 */
         GatewayToolCall: {
             id: string;
@@ -1173,24 +709,6 @@ export interface components {
             code?: string;
             /** @description 仅completed事件携带的持久结构化结果，可选新增兼容旧文本消费者 */
             output?: components["schemas"]["ModelOutput"];
-        };
-        /** @description 权威可见性门禁结果；visible与matchesCurrent都成立才交付对应缓存 */
-        PublicationValidation: {
-            /** @description 需要权威校验的发布引用 */
-            reference: components["schemas"]["PublishedRevisionRef"];
-            /** @description 当前允许公开读取 */
-            visible: boolean;
-            /** @description 引用是否为当前发布修订 */
-            matchesCurrent: boolean;
-            /** @description 权威当前发布修订号 */
-            currentRevision: components["schemas"]["Revision"];
-            /** @description 发布/撤回可见性单调版本 */
-            visibilityRevision: components["schemas"]["Revision"];
-        };
-        /** @description 同步核公开引用是否仍可见且当前的结果 */
-        ValidatePublicationsResult: {
-            /** @description 输入顺序一一对应 */
-            validations: components["schemas"]["PublicationValidation"][];
         };
         /** @description models.dev显式源身份，不是本站渠道ID；不从URL/名称推断。 */
         ModelCatalogRef: {
@@ -1253,7 +771,7 @@ export interface components {
              * @description 五档
              * @enum {string}
              */
-            tier: "fast" | "accurate" | "vision" | "embedding" | "rerank" | "decision";
+            tier: "fast" | "accurate";
             /** @description 第一为主其余有序备用 */
             orderedModelIds: components["schemas"]["Identifier"][];
             /** @description 本请求最大费用，0表示不限；不能释放或覆盖旧unknown held */
@@ -1267,28 +785,6 @@ export interface components {
         ReadProfilesResult: {
             /** @description 档位声明 */
             profiles: components["schemas"]["Profile"][];
-        };
-        /** @description 已持久登记的异步任务引用，不代表任务执行成功 */
-        AcceptedJob: {
-            /** @description 持久任务ID */
-            jobId: components["schemas"]["Identifier"];
-            /** @description 可恢复操作ID */
-            operationId: components["schemas"]["Identifier"];
-            /**
-             * @description 精确枚举状态，未知值拒绝
-             * @constant
-             */
-            state: "queued";
-        };
-        /** @description 持久提交任务成功结果；失败不返回半成功结果 */
-        CreateJobResult: {
-            /** @description 公共 AcceptedJob 合同，遵守其字段和空值规则 */
-            job: components["schemas"]["AcceptedJob"];
-        };
-        /** @description 请求取消任务成功结果；失败不返回半成功结果 */
-        RequestCancelResult: {
-            /** @description state；UTF-8；不得为 null */
-            state: string;
         };
         /** @description 完整不可变资源引用；正文按SHA内容寻址，文件版本不覆盖 */
         "common.schema_AssetVersionRef": {
@@ -2235,7 +1731,7 @@ export interface components {
              * @description 根唯一AI任务目录登记的默认档位；不能用输入改写目录
              * @enum {string}
              */
-            tier: "fast" | "accurate" | "vision" | "embedding" | "rerank" | "decision";
+            tier: "fast" | "accurate";
             /** @description 单任务覆盖模型 */
             overrideModelId?: components["schemas"]["Identifier"];
             /** @description CAS版本 */
@@ -2246,92 +1742,6 @@ export interface components {
             /** @description 任务/档位/覆盖声明 */
             assignments: components["schemas"]["TaskAssignment"][];
         };
-        /** @description 领取任务引用和fencing；job.state在领取时由任务状态响应说明，AcceptedJob为创建结果 */
-        ClaimedJob: {
-            /** @description 当前领取任务 */
-            job: {
-                /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
-                jobId: components["schemas"]["Identifier"];
-                /** @description 公共 Identifier 合同，遵守其字段和空值规则 */
-                operationId: components["schemas"]["Identifier"];
-                /**
-                 * @description 领取时任务状态
-                 * @enum {unknown}
-                 */
-                state: "leased" | "running";
-            };
-            /** @description owner；UTF-8；不得为 null */
-            owner: string;
-            /** @description type；UTF-8；不得为 null */
-            type: string;
-            /** @description 公共 ObjectRef 合同，遵守其字段和空值规则 */
-            inputRef: components["schemas"]["ObjectRef"];
-            /** @description 公共 Revision 合同，遵守其字段和空值规则 */
-            fencingToken: components["schemas"]["Revision"];
-            /** @description 公共 Timestamp 合同，遵守其字段和空值规则 */
-            expiresAt: components["schemas"]["Timestamp"];
-            /** @description 第几次领取；写回与重投节奏依据 */
-            attempt: number;
-            /** @description 任务所属数据代次；旧代任务领取后立即失败 */
-            dataEpoch: components["schemas"]["Identifier"];
-            /** @description 提交任务时保存的根操作；重试与付费阶段必须复用，不从领取请求重建 */
-            rootOperationId: components["schemas"]["Identifier"];
-        };
-        /** @description 领取待执行任务成功结果；失败不返回半成功结果 */
-        ClaimJobResult: {
-            /** @description 有序列表；空列表表示没有可用项 */
-            jobs: components["schemas"]["ClaimedJob"][];
-            /** @description 有序列表；空列表表示没有可用项 */
-            fencingTokens: number[];
-        };
-        /** @description 确认开始执行成功结果；失败不返回半成功结果 */
-        StartJobResult: {
-            /** @description state；UTF-8；不得为 null */
-            state: string;
-        };
-        /** @description 维持租约成功结果；失败不返回半成功结果 */
-        HeartbeatJobResult: {
-            /** @description RFC3339 UTC 时间；不含 null */
-            expiresAt: components["schemas"]["Timestamp"];
-            /** @description cancelRequested 的明确真假结果，不可 null */
-            cancelRequested: boolean;
-            /** @description safePointRequested 的明确真假结果，不可 null */
-            safePointRequested: boolean;
-        };
-        /** @description 写回前检验执行权成功结果；失败不返回半成功结果 */
-        CheckLeaseResult: {
-            /** @description valid 的明确真假结果，不可 null */
-            valid: boolean;
-        };
-        /** @description 提交成功结果成功结果；失败不返回半成功结果 */
-        CompleteJobResult: {
-            /** @description state；UTF-8；不得为 null */
-            state: string;
-            /** @description revision 非负 int64；不用浮点数 */
-            revision: components["schemas"]["Revision"];
-        };
-        /** @description 失败写回成功结果；失败不返回半成功结果 */
-        FailJobResult: {
-            /** @description state；UTF-8；不得为 null */
-            state: string;
-            /** @description 仅retry-wait返回的下次领取时间；终局省略 */
-            retryAt?: components["schemas"]["Timestamp"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ResolveContextResult: {
-            /** @description 任务 */
-            taskId: string;
-            /** @description 语言 */
-            language: string;
-            /** @description 完整注入正文；无匹配记忆时为空串，不生成占位内容 */
-            text: string;
-            /** @description 内容和映射版本hash */
-            versionHash: components["schemas"]["Hash"];
-            /** @description 映射修订 */
-            mappingRevision: number;
-            /** @description 完整注入text的UTF8字节数，包含说明与分隔，不含JSON元数据 */
-            byteSize: number;
-        };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         types_GetInvocationResult: {
             /** @description 状态 */
@@ -2340,15 +1750,6 @@ export interface components {
             output?: components["schemas"]["ModelOutput"];
         };
         types_LookupInvocationResult: components["schemas"]["types_GetInvocationResult"];
-        /** @description 读取管理任务状态成功结果；失败不返回半成功结果 */
-        ReadJobResult: {
-            /** @description state；UTF-8；不得为 null */
-            state: string;
-            /** @description revision 非负 int64；不用浮点数 */
-            revision: components["schemas"]["Revision"];
-            /** @description 有序列表；空列表表示没有可用项 */
-            resultRefs: string[];
-        };
         /** @description 免费配置快照，不过滤供应方或解密凭据。 */
         ResolveProfileResult: {
             /** @description 真实生效档位原始快照，费用字段仅配置声明，不作额度准入 */
@@ -2429,1001 +1830,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    readIndexConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 读取索引配置成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadIndexConfigResult"];
-                };
-            };
-            /** @description FORBIDDEN：权限不足 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 尚未配置入库模型与空间；不返回伪造默认配置 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    putIndexConfig: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PutIndexConfigInput"];
-            };
-        };
-        responses: {
-            /** @description 更新索引配置成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PutIndexConfigResult"];
-                };
-            };
-            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description expectedVersion/expectedRevision不等于当前版本，旧结果不写入。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listBuilds: {
-        parameters: {
-            query: {
-                /** @description 文档过滤 */
-                documentId?: components["schemas"]["Identifier"];
-                /** @description 游标 */
-                cursor?: string;
-                /** @description 1..100 */
-                limit: number;
-            };
-            header: {
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 列入库任务成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ListBuildsResult"];
-                };
-            };
-            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本地屏障阻止新业务写入或执行，恢复控制许可例外。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createBuild: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateBuildInput"];
-            };
-        };
-        responses: {
-            /** @description 人工或事件申请构建成功；202仅accepted，不保证模型完成或收费已结算。 */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateBuildResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getBuild: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path: {
-                /** @description 必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。 */
-                buildId: components["schemas"]["Identifier"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 读取入库状态成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GetBuildResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本地屏障阻止新业务写入或执行，恢复控制许可例外。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    cancelBuild: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path: {
-                /** @description 必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。 */
-                buildId: components["schemas"]["Identifier"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CancelBuildInput"];
-            };
-        };
-        responses: {
-            /** @description 取消入库链路成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CancelBuildResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本地屏障阻止新业务写入或执行，恢复控制许可例外。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    searchKnowledge: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RetrieveInput"];
-            };
-        };
-        responses: {
-            /** @description 统一混合检索成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RetrieveResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 贯穿取消已经生效，禁止后续业务写入与流输出。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    redactDiagnostics: {
-        parameters: {
-            query: {
-                /** @description 计数开关 */
-                includeCounts: boolean;
-            };
-            header: {
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path: {
-                /** @description 必须与请求体内同名对象标识一致，否则VALIDATION；不由客户端指定其他对象。 */
-                buildId: components["schemas"]["Identifier"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 返回安全诊断成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RedactDiagnosticsResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本地屏障阻止新业务写入或执行，恢复控制许可例外。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    readSections: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReadSectionsInput"];
-            };
-        };
-        responses: {
-            /** @description 按引用读取证据片段成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadSectionsResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    inspectEvidence: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InspectEvidenceInput"];
-            };
-        };
-        responses: {
-            /** @description 快速检索员有限核查成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InspectEvidenceResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 贯穿取消已经生效，禁止后续业务写入与流输出。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createQueryEmbedding: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateQueryEmbeddingInput"];
-            };
-        };
-        responses: {
-            /** @description 统一生成并复用查询嵌入成功；202仅accepted，不保证模型完成或收费已结算。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateQueryEmbeddingResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 贯穿取消已经生效，禁止后续业务写入与流输出。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 内容hash、向量空间、证据、插值或不可变记录不一致；隔离结果。 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     health: {
         parameters: {
             query?: never;
@@ -3473,35 +1879,6 @@ export interface operations {
             };
             /** @description 关键依赖或epoch/journal未ready */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    readIndexOptions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 真实安全选项；单一权威不可达明确unavailable，不捏造空目录 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadIndexOptionsResult"];
-                };
-            };
-            /** @description FORBIDDEN：权限不足 */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3571,98 +1948,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadDocumentIndexResult"];
-                };
-            };
-            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
-            504: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description 公共Problem；错误code必须来自处理函数集合。 */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    readDocumentChunks: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
-                "Idempotency-Key"?: string;
-                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
-                "X-Request-Id": components["schemas"]["Identifier"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReadDocumentChunksInput"];
-            };
-        };
-        responses: {
-            /** @description 按文档读取全部分块成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReadDocumentChunksResult"];
                 };
             };
             /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
@@ -3847,6 +2132,377 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefreshSiteOverviewResult"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 必需上游/供应方不可达；收费可能未知时retryable=false且返回调用ID状态查询路径。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共Problem；错误code必须来自处理函数集合。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readDocumentTree: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
+                "Idempotency-Key"?: string;
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadDocumentTreeInput"];
+            };
+        };
+        responses: {
+            /** @description 读取文档的PageIndex章节树成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadDocumentTreeResult"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共Problem；错误code必须来自处理函数集合。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    searchDocuments: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
+                "Idempotency-Key"?: string;
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchDocumentsInput"];
+            };
+        };
+        responses: {
+            /** @description 按关键词检索PageIndex章节成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchDocumentsResult"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 对象不存在、游标已过保留期或公开派生结果尚不可用。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description dataEpoch、源修订、人工代数、租约或上下文版本已失效；结果丢弃不覆盖。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共Problem；错误code必须来自处理函数集合。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDocumentTrees: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 列出成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListDocumentTreesResult"];
+                };
+            };
+            /** @description 输入字段、范围、字节预算或声明配置不合法，业务事务不提交。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 身份、租户、对象拥有者或登记权限不满足。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 本地屏障阻止新业务写入或执行，恢复控制许可例外。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 本服务内部错误，事务回滚且记录脱敏requestId。 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 全链路截止已到，取消子调用；费用未知仍交MG对账。 */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 公共Problem；错误code必须来自处理函数集合。 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rebuildDocumentTrees: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 若输入schema含idempotencyKey必须一致；同键不同hash为409。 */
+                "Idempotency-Key"?: string;
+                /** @description 入口生成/验证并串联op.requestId，禁止传递未经验证的费用类别。 */
+                "X-Request-Id": components["schemas"]["Identifier"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebuildDocumentTreesInput"];
+            };
+        };
+        responses: {
+            /** @description 已排队重建 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RebuildDocumentTreesResult"];
                 };
             };
             /** @description 服务凭证、访客凭证或管理会话缺失/过期。 */

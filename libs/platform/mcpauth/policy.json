@@ -15,10 +15,7 @@
     "localization:listTranslationProgress",
     "localization:readTranslationUnits",
     "localization:readInterfaceCatalog",
-    "knowledge:readIndexConfig",
-    "knowledge:readIndexOptions",
-    "knowledge:listBuilds",
-    "knowledge:getBuild",
+    "knowledge:listDocumentTrees",
     "qa:readQaPolicy"
   ],
   "write": [

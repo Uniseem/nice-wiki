@@ -14,20 +14,6 @@
       "executor": "analytics.AggregateHourly",
       "schedule": "5 * * * *",
       "managementPermission": "system.manage"
-    },
-    {
-      "type": "knowledge.build",
-      "owner": "knowledge",
-      "executor": "knowledge.ExecuteBuild",
-      "schedule": null,
-      "managementPermission": "knowledge.manage"
-    },
-    {
-      "type": "knowledge.extract",
-      "owner": "knowledge",
-      "executor": "knowledge.ExecuteExtraction",
-      "schedule": null,
-      "managementPermission": "knowledge.manage"
     }
   ]
 }

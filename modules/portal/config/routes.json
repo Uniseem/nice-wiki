@@ -962,56 +962,6 @@
       "streaming": false
     },
     {
-      "method": "GET",
-      "path": "/v1/builds",
-      "owner": "knowledge",
-      "operationId": "listBuilds",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/builds",
-      "owner": "knowledge",
-      "operationId": "createBuild",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/builds/{buildId}",
-      "owner": "knowledge",
-      "operationId": "getBuild",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/builds/{buildId}/cancel",
-      "owner": "knowledge",
-      "operationId": "cancelBuild",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/builds/{buildId}/diagnostics",
-      "owner": "knowledge",
-      "operationId": "redactDiagnostics",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
       "method": "POST",
       "path": "/v1/catalog:refresh",
       "owner": "model-gateway",
@@ -1169,6 +1119,26 @@
       "permission": "job.manage",
       "admission": null,
       "timeoutMs": null,
+      "streaming": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/document-trees",
+      "owner": "knowledge",
+      "operationId": "listDocumentTrees",
+      "permission": "knowledge.manage",
+      "admission": null,
+      "timeoutMs": 5000,
+      "streaming": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/document-trees:rebuild",
+      "owner": "knowledge",
+      "operationId": "rebuildDocumentTrees",
+      "permission": "knowledge.manage",
+      "admission": null,
+      "timeoutMs": 5000,
       "streaming": false
     },
     {
@@ -1577,36 +1547,6 @@
       "owner": "site-config",
       "operationId": "readPublicHome",
       "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/index-config",
-      "owner": "knowledge",
-      "operationId": "readIndexConfig",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/index-config",
-      "owner": "knowledge",
-      "operationId": "putIndexConfig",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/index-options",
-      "owner": "knowledge",
-      "operationId": "readIndexOptions",
-      "permission": "knowledge.manage",
       "admission": null,
       "timeoutMs": null,
       "streaming": false

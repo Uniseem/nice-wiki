@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
-	"nice-wiki/libs/platform/modelclient"
 	"nice-wiki/libs/platform/try"
 )
 
@@ -190,103 +188,6 @@ func RecordModelObservation(ctx context.Context, op platform.OperationContext, r
 	metadata.Deadline = deadline.UTC().Format(time.RFC3339Nano)
 	metadata.Actor.ExpiresAt = metadata.Deadline
 	return CompleteModelStep(platform.WithPortalProof(control, ""), metadata, runtime, key, outcome)
-}
-
-// ObserveOwnerModelSteps 只读观察本域原调用，不创建调用或延长付费任务。
-func ObserveOwnerModelSteps(ctx context.Context, op platform.OperationContext, objectID string) (caught error) {
-	defer try.Return(&caught)
-	runtime, ok := ctx.Value(modelRuntimeKey{}).(ModelRuntime)
-	try.RejectIf(!ok || runtime.Gateway == nil || runtime.DB == nil, platform.CodeDependencyUnavailable, false, "owner模型只读观察尚未装配")
-	type pending struct {
-		owner, key, operation string
-		invocation            sql.NullString
-		request, metadata     []byte
-	}
-	steps := []pending{}
-	for rows, queryErr := range platform.Rows(runtime.DB.QueryContext(ctx, `SELECT m.owner_id,m.step_key,m.operation_id,m.invocation_id,m.request_json,COALESCE((SELECT operation_json FROM build_dispatches WHERE build_id=m.owner_id),(SELECT operation_json FROM extraction_dispatches WHERE extraction_id=m.owner_id)) FROM model_steps m WHERE m.site_id=? AND m.data_epoch=? AND (m.owner_id=? OR m.owner_id IN (SELECT o.extraction_id FROM extraction_origins o WHERE o.build_id=?)) AND m.dispatch_started=1 AND (m.state NOT IN ('completed','failed','cancelled') OR m.result_json IS NULL) ORDER BY m.created_at,m.owner_id,m.step_key LIMIT 17`, op.Actor.SiteID, op.DataEpoch, objectID, objectID)) {
-		try.IO(queryErr, platform.CodeInternal, false, "原模型待观察事实不可读")
-		var step pending
-		try.IO(rows.Scan(&step.owner, &step.key, &step.operation, &step.invocation, &step.request, &step.metadata), platform.CodeInternal, false, "原模型待观察事实不可读")
-		steps = append(steps, step)
-	}
-	for _, step := range steps[:min(len(steps), 16)] {
-		var original platform.OperationContext
-		try.RejectIf(json.Unmarshal(step.metadata, &original) != nil || original.CostClass != platform.CostClassBackground || original.Actor.SiteID != op.Actor.SiteID || original.DataEpoch != op.DataEpoch || original.OperationID != step.operation, platform.CodeIntegrityError, false, "原模型观察缺真实背景批准来源")
-		original.CallerService = "knowledge"
-		original.Actor = platform.AuthContext{SubjectID: "knowledge", Kind: "service", SiteID: op.Actor.SiteID, ExpiresAt: original.Deadline}
-		var snapshot platform.GatewayInvocationSnapshot
-		var err error
-		if step.invocation.Valid && step.invocation.String != "" {
-			snapshot, err = modelclient.ObserveInvocation(ctx, runtime.Gateway, original, step.invocation.String)
-		} else if len(step.request) > 0 {
-			var request platform.CreateInvocationInput
-			try.RejectIf(json.Unmarshal(step.request, &request) != nil, platform.CodeIntegrityError, false, "原背景模型请求损坏")
-			snapshot, err = modelclient.LookupModelInvocation(ctx, runtime.Gateway, original, platform.InvokeModelRequest{Request: request, IDempotencyKey: step.key})
-		} else {
-			continue
-		}
-		if err != nil {
-			var failure *platform.Error
-			if errors.As(err, &failure) && failure.Code == platform.CodeInvocationNotAccepted && (!step.invocation.Valid || step.invocation.String == "") {
-				local := runtime
-				local.OwnerID = step.owner
-				try.Check(RecordModelNonAcceptance(ctx, original, local, step.key))
-				continue
-			}
-			return err
-		}
-		try.RejectIf(snapshot.Invocation.RootOperationID != original.RootOperationID || snapshot.Invocation.CostClass != original.CostClass || (step.invocation.Valid && step.invocation.String != "" && snapshot.Invocation.InvocationID != step.invocation.String), platform.CodeIntegrityError, false, "原模型只读观察作用域不一致")
-		state := ModelObservationState(InvokeModelResult{InvocationID: snapshot.Invocation.InvocationID, CurrentSnapshot: &snapshot})
-		if snapshot.Output != nil {
-			state = "completed"
-		}
-		local := runtime
-		local.OwnerID = step.owner
-		try.Check(RecordModelObservation(ctx, original, local, step.key, InvokeModelResult{InvocationID: snapshot.Invocation.InvocationID, State: state, CurrentSnapshot: &snapshot}))
-	}
-	return nil
-}
-
-// ModelNonAcceptance 仅证明某次真实只读查找时该原键未接受，不表示永久无费用或允许新owner。
-type ModelNonAcceptance struct {
-	FormatVersion   int    `json:"formatVersion"`
-	Code            string `json:"code"`
-	OwnerID         string `json:"ownerId"`
-	Key             string `json:"key"`
-	InputHash       string `json:"inputHash"`
-	OperationID     string `json:"operationId"`
-	RootOperationID string `json:"rootOperationId"`
-	SiteID          string `json:"siteId"`
-	DataEpoch       string `json:"dataEpoch"`
-	ObservedAt      string `json:"observedAt"`
-}
-
-func RecordModelNonAcceptance(ctx context.Context, op platform.OperationContext, runtime ModelRuntime, key string) (caught error) {
-	defer try.Return(&caught)
-	control, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
-	deadline, _ := control.Deadline()
-	metadata := op
-	metadata.Deadline = deadline.UTC().Format(time.RFC3339Nano)
-	metadata.Actor.ExpiresAt = metadata.Deadline
-	proof := ModelNonAcceptance{1, platform.CodeInvocationNotAccepted, runtime.OwnerID, key, "", op.OperationID, op.RootOperationID, op.Actor.SiteID, op.DataEpoch, platform.Now()}
-	raw := try.Value(platform.CanonicalJSON(proof))
-	work, tx, closeWrite := try.Triple(beginModelWrite(platform.WithPortalProof(control, ""), metadata, runtime))
-	defer closeWrite()
-	defer tx.Rollback()
-	try.IO(platform.Exec(work, tx, `UPDATE model_steps SET state='not_accepted',not_accepted_json=?,not_accepted_hash=? WHERE site_id=? AND data_epoch=? AND owner_id=? AND step_key=? AND operation_id=? AND (invocation_id IS NULL OR invocation_id='') AND result_json IS NULL`, raw, platform.HashBytes(raw), op.Actor.SiteID, op.DataEpoch, runtime.OwnerID, key, op.OperationID), platform.CodeInternal, false, "原键未接受专用观察保存失败")
-	try.IO(tx.Commit(), platform.CodeInternal, false, "原键未接受专用观察提交失败")
-	return nil
-}
-
-// ValidateModelNonAcceptance 只核真实保存的专用码/原scope，不从普通404、金额0或无ID推断。
-func ValidateModelNonAcceptance(raw []byte, hash, site, epoch, owner, key, operation, root, inputHash string) (caught error) {
-	defer try.Return(&caught)
-	var proof ModelNonAcceptance
-	try.RejectIf(platform.HashBytes(raw) != hash || json.Unmarshal(raw, &proof) != nil || proof.FormatVersion != 1 || proof.Code != platform.CodeInvocationNotAccepted || proof.SiteID != site || proof.DataEpoch != epoch || proof.OwnerID != owner || proof.Key != key || proof.OperationID != operation || proof.RootOperationID != root || root == "", platform.CodeIntegrityError, false, "原键未接受专用观察完整性损坏")
-	when, err := platform.ParseTimestamp(proof.ObservedAt)
-	try.RejectIf(err != nil || when.After(time.Now()), platform.CodeIntegrityError, false, "原键未接受观察时刻损坏")
-	return nil
 }
 
 // WinningModelSnapshot 只信MG真实resultAttemptId与opaque快照hash，不按费用状态猜winning attempt。

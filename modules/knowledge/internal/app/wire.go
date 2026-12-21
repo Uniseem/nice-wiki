@@ -3,26 +3,22 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"time"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/serviceclient"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/knowledge/internal/admin"
-	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/events"
-	"nice-wiki/modules/knowledge/internal/extract"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	modelruntime "nice-wiki/modules/knowledge/internal/model"
 	"nice-wiki/modules/knowledge/internal/overview"
-	domainruntime "nice-wiki/modules/knowledge/internal/runtime"
-	"nice-wiki/modules/knowledge/internal/search"
 	"nice-wiki/modules/knowledge/internal/transport"
+	"nice-wiki/modules/knowledge/internal/tree"
 )
 
 const ModuleSlug = "knowledge"
@@ -32,7 +28,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	defer try.Return(&caught)
 	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与知识域不一致")
 	anchors, key := try.Pair(lifecycle.LoadServiceIdentity(config))
-	for _, name := range []string{"site-config", "content", "media", "jobs", "model-gateway", "memory", "identity"} {
+	for _, name := range []string{"site-config", "content", "jobs", "model-gateway", "identity"} {
 		try.RejectIf(config.Dependencies[name] == "", platform.CodeDependencyUnavailable, false, "本域必需权威地址未配置")
 	}
 	try.Check(lifecycle.EnsurePrivateDataLayout(config.DataRoot))
@@ -60,33 +56,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	window := lifecycle.CachedRuntime(authority)
 	gateway := serviceclient.NewModelGatewayClient(config.Dependencies["model-gateway"], ModuleSlug, key)
 	model := try.Value(modelruntime.NewModelRuntime(gateway, db, window))
-	indexes := try.Value(indexer.NewIndexRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, InferenceClient: model.Gateway, Memory: serviceclient.NewMemoryClient(config.Dependencies["memory"], ModuleSlug, key), Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Media: serviceclient.NewMediaClient(config.Dependencies["media"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window}))
-	executors := platform.JobExecutorRegistry{
-		"knowledge.build": func(work context.Context, input platform.JobExecutionInput) (platform.JobExecutionResult, error) {
-			op, ok := platform.OperationContextFrom(work)
-			if !ok {
-				return platform.JobExecutionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "构建执行缺原可信操作")
-			}
-			return build.ExecuteBuild(work, op, input)
-		},
-		"knowledge.extract": func(work context.Context, input platform.JobExecutionInput) (platform.JobExecutionResult, error) {
-			op, ok := platform.OperationContextFrom(work)
-			if !ok {
-				return platform.JobExecutionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "提取执行缺原可信操作")
-			}
-			return extract.ExecuteExtraction(work, op, input)
-		},
-	}
-	workers := try.Value(domainruntime.NewWorkerRuntime(indexes.Jobs, executors, window))
+	indexes := try.Value(indexer.NewRuntime(indexer.Runtime{DB: db, DataRoot: config.DataRoot, Gateway: gateway, Jobs: serviceclient.NewJobsClient(config.Dependencies["jobs"], ModuleSlug, key), Content: serviceclient.NewContentClient(config.Dependencies["content"], ModuleSlug, key), BaseLanguage: site.Config.BaseLanguage, WriteWindow: window, PageIndexRuntime: config.PageIndexRuntime}))
 	bind := func(work context.Context) context.Context {
-		work = indexer.WithIndexRuntime(work, indexes)
-		work = modelruntime.WithModelRuntime(work, model)
-		work = admin.WithAdminSigningKey(work, key)
-		work = domainruntime.WithWorkerRuntime(work, workers)
-		return bindSearchRuntime(work, db, indexes)
+		return modelruntime.WithModelRuntime(indexer.WithRuntime(work, indexes), model)
 	}
-	startup := bind(platform.WithOperationContext(ctx, operation))
-	try.Value(domainruntime.LoadRuntime(startup, operation, domainruntime.LoadRuntimeInput{DataDirectory: config.DataRoot, ServiceID: ModuleSlug}))
 	tasks := assembleBackgroundTasks(bind, site.Config.SiteID, view.DataEpoch, window)
 	application := try.Value(transport.NewApplication(config, anchors, authority, view.DataEpoch, db, bind, apivalidate.NewIdentityAuthorizer(serviceclient.NewIdentityClient(config.Dependencies["identity"], ModuleSlug, key)), tasks))
 	retain = true
@@ -103,35 +76,8 @@ func serviceOperation(ctx context.Context, siteID, epoch string) platform.Operat
 	return platform.OperationContext{RequestID: id, OperationID: id, RootOperationID: id, CallerService: ModuleSlug, Deadline: expires, DataEpoch: epoch, CostClass: platform.CostClassBackground, Actor: platform.AuthContext{SubjectID: ModuleSlug, Kind: "service", SiteID: siteID, ExpiresAt: expires, Grants: []string{}}}
 }
 
-// bindSearchRuntime 每请求只读最新私有配置，无配置时不装配假空间或模型。
-func bindSearchRuntime(ctx context.Context, db *sql.DB, indexes indexer.Runtime) context.Context {
-	op, ok := platform.OperationContextFrom(ctx)
-	if !ok {
-		return ctx
-	}
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return ctx
-	}
-	config, err := indexer.ReadConfig(ctx, tx, op)
-	_ = tx.Rollback()
-	if err != nil || !config.Enabled {
-		return ctx
-	}
-	runtime := search.Runtime{Store: search.SQLSnapshotReader{DB: db}, Content: indexes.Content, Space: config.Space, Language: config.Language, EmbeddingProfileID: config.EmbeddingProfileId}
-	if config.RerankProfileId != nil && *config.RerankProfileId != "" {
-		runtime.RerankProfileID = *config.RerankProfileId
-		runtime.RerankEnabled = true
-	}
-	initialized, err := search.NewSearchRuntime(runtime)
-	if err != nil {
-		return ctx
-	}
-	return search.WithSearchRuntime(ctx, initialized)
-}
-
 func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID, epoch string, window platform.WriteWindowConfig) []platform.BackgroundTask {
-	batch := func(name string, pollMillis int, run func(context.Context, platform.OperationContext) error) platform.BackgroundTask {
+	loop := func(name string, pollMillis int, run func(context.Context, platform.OperationContext) error) platform.BackgroundTask {
 		return platform.BackgroundTask{Name: name, Run: func(ctx context.Context) error {
 			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: pollMillis, Runtime: window, Recover: func(work context.Context) error {
 				op := serviceOperation(work, siteID, epoch)
@@ -139,45 +85,38 @@ func assembleBackgroundTasks(bind func(context.Context) context.Context, siteID,
 			}})
 		}}
 	}
-	nextGC := time.Now().Add(10 * time.Minute)
+	// long 给建树、概括这类要跑几分钟的循环用：不套恢复循环的 30 秒窗口，写入时各自取写窗口；服务停止时取消。
+	long := func(name string, every time.Duration, run func(context.Context, platform.OperationContext) error) platform.BackgroundTask {
+		return platform.BackgroundTask{Name: name, Run: func(ctx context.Context) error {
+			ticker := time.NewTicker(every)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-ticker.C:
+				}
+				op := serviceOperation(ctx, siteID, epoch)
+				if err := run(bind(platform.WithOperationContext(ctx, op)), op); err != nil && ctx.Err() == nil {
+					// 连续故障每分钟只报一次。
+					report := op
+					report.OperationID = platform.HashBytes([]byte(name + "/" + time.Now().UTC().Truncate(time.Minute).Format(time.RFC3339)))
+					maintenance.Report(report, maintenance.FromError(ModuleSlug, name, siteID, err))
+				}
+			}
+		}}
+	}
 	return []platform.BackgroundTask{
-		{Name: "knowledge.worker", Run: func(ctx context.Context) error {
-			op := serviceOperation(ctx, siteID, epoch)
-			_, err := domainruntime.RunWorker(bind(platform.WithOperationContext(ctx, op)), op, domainruntime.RunWorkerInput{WorkerID: ModuleSlug, MaximumConcurrentJobs: 4})
-			return err
-		}},
-		batch("knowledge.outbox", 1000, func(ctx context.Context, op platform.OperationContext) error {
-			_, err := events.PublishOutbox(ctx, op, events.PublishOutboxInput{Limit: 100, WorkerID: ModuleSlug})
-			return err
-		}),
-		{Name: "knowledge.overview", Run: func(ctx context.Context) error {
-			var runner overview.Runner
-			defer runner.Close()
-			return lifecycle.RunRecoveryLoop(ctx, platform.RecoveryLoopConfig{PollMillis: 1000, Runtime: window, Recover: func(work context.Context) error {
-				op := serviceOperation(work, siteID, epoch)
-				return runner.Tick(bind(platform.WithOperationContext(work, op)), op)
-			}})
-		}},
-		batch("knowledge.recovery", 60000, func(ctx context.Context, op platform.OperationContext) (caught error) {
-			defer try.Return(&caught)
-			try.Check(domainruntime.RecoverExtractionTasks(ctx, op, 100))
-			try.Value(domainruntime.RecoverBuildLeases(ctx, op, domainruntime.RecoverBuildLeasesInput{Now: platform.Now(), Limit: 100}))
-			return build.RetryFailedBuilds(ctx, op)
-		}),
-		batch("knowledge.gc", 60000, func(ctx context.Context, op platform.OperationContext) error {
-			if time.Now().Before(nextGC) {
-				return nil
-			}
-			_, err := domainruntime.CollectRetiredIndexes(ctx, op, domainruntime.CollectRetiredIndexesInput{OlderThan: time.Now().UTC().Add(-24 * time.Hour).Format(time.RFC3339Nano), Limit: 100})
-			if err == nil {
-				nextGC = time.Now().Add(10 * time.Minute)
-			}
-			return err
-		}),
 		{Name: "knowledge.events", Run: func(ctx context.Context) error {
 			op := serviceOperation(ctx, siteID, epoch)
 			_, err := events.ConsumeEvents(bind(platform.WithOperationContext(ctx, op)), op, events.ConsumeEventsInput{ConsumerID: ModuleSlug, MaxInFlight: 1})
 			return err
 		}},
+		loop("knowledge.outbox", 1000, func(ctx context.Context, op platform.OperationContext) error {
+			_, err := events.PublishOutbox(ctx, op, events.PublishOutboxInput{Limit: 100, WorkerID: ModuleSlug})
+			return err
+		}),
+		long("knowledge.trees", 2*time.Second, tree.Runner{}.Tick),
+		long("knowledge.overview", 5*time.Second, overview.Runner{}.Tick),
 	}
 }

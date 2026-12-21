@@ -10,10 +10,10 @@ import (
 	"nice-wiki/libs/platform/inbox"
 	"nice-wiki/libs/platform/outbox"
 	"nice-wiki/libs/platform/try"
-	"nice-wiki/modules/knowledge/internal/build"
 	"nice-wiki/modules/knowledge/internal/gen"
 	indexer "nice-wiki/modules/knowledge/internal/index"
 	"nice-wiki/modules/knowledge/internal/overview"
+	"nice-wiki/modules/knowledge/internal/tree"
 )
 
 type ConsumeEventsInput struct {
@@ -61,8 +61,8 @@ func ConsumeEvents(ctx context.Context, op platform.OperationContext, input Cons
 				VisibilityRevision int    `json:"visibilityRevision"`
 			}
 			try.RejectIf(json.Unmarshal(delivery.Envelope.Payload, &payload) != nil, platform.CodeValidation, false, "撤回事件绑定失败")
-			result := try.Value(indexer.RetireDocumentIndex(work, current, indexer.RetireDocumentIndexInput{DocumentID: payload.DocumentID, VisibilityRevision: payload.VisibilityRevision, EventID: delivery.Envelope.EventID, Event: delivery.Envelope}))
-			if result.Retired == 0 {
+			result := try.Value(HandleWithdrawal(work, current, HandleWithdrawalInput{DocumentID: payload.DocumentID, VisibilityRevision: payload.VisibilityRevision, Event: delivery.Envelope}))
+			if !result.Removed {
 				return inbox.ErrEventSkipped
 			}
 			return nil
@@ -103,11 +103,10 @@ type HandlePublicationInput struct {
 	Event    platform.EventEnvelope   `json:"event"`
 }
 type HandlePublicationResult struct {
-	Accepted bool    `json:"accepted"`
-	BuildID  *string `json:"buildId,omitempty"`
+	Accepted bool `json:"accepted"`
 }
 
-// HandlePublication 不反向同步回源；当前性在读取源和模型派发前再次由content证明。
+// HandlePublication 把发布的文档标为待建章节树，并请求重算全站概括；建树由后台循环完成。
 func HandlePublication(ctx context.Context, op platform.OperationContext, input HandlePublicationInput) (_ HandlePublicationResult, caught error) {
 	defer try.Return(&caught)
 	var payload struct {
@@ -116,38 +115,69 @@ func HandlePublication(ctx context.Context, op platform.OperationContext, input 
 		VisibilityRevision int                      `json:"visibilityRevision"`
 	}
 	try.RejectIf(json.Unmarshal(input.Event.Payload, &payload) != nil || input.EventID != input.Event.EventID || input.Event.EventType != "content.publication.changed" || payload.SiteID != op.Actor.SiteID || payload.Reference != input.Document || input.Document.DocumentId != input.Event.SubjectID || input.Document.DataEpoch != op.DataEpoch || int64(payload.VisibilityRevision) != input.Event.Revision, platform.CodeValidation, false, "发布事件引用或水位不一致")
-	work, tx, cancel := try.Triple(indexer.BeginIndexWrite(ctx, op))
+	work, tx, cancel := try.Triple(indexer.BeginWrite(ctx, op))
 	defer cancel()
 	defer tx.Rollback()
-	inbox := try.Value(indexer.ConsumeInbox(work, op, indexer.ConsumeInboxInput{Event: input.Event}, tx))
 	result := HandlePublicationResult{Accepted: true}
-	if inbox.Duplicate {
+	if !try.Value(indexer.ConsumeInbox(work, op, input.Event, tx)) {
 		return result, nil
 	}
-	var known int
-	err := tx.QueryRowContext(work, `SELECT visibility_revision FROM document_watermarks WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId).Scan(&known)
-	if err != nil && err != sql.ErrNoRows {
-		return HandlePublicationResult{}, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位读取失败")
-	}
-	if known >= payload.VisibilityRevision {
+	if !try.Value(advanceWatermark(work, tx, op, input.Document.DocumentId, payload.VisibilityRevision, false)) {
 		try.IO(tx.Commit(), platform.CodeInternal, false, "旧发布事件消费提交失败")
 		return result, nil
 	}
-	try.IO(platform.Exec(work, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,0) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=0`, op.Actor.SiteID, op.DataEpoch, input.Document.DocumentId, payload.VisibilityRevision), platform.CodeInternal, false, "发布消费水位保存失败")
+	try.Check(tree.MarkPending(work, tx, op, input.Document))
 	try.Check(overview.RequestRefresh(work, tx, op))
-	config, err := indexer.ReadConfig(work, tx, op)
-	var failure *platform.Error
-	missing := errors.As(err, &failure) && failure.Code == platform.CodeNotFound
-	if err != nil && !missing {
-		return HandlePublicationResult{}, err
-	}
-	if !missing && config.Enabled {
-		queued := try.Value(build.QueueBuild(work, tx, op, config, input.Document, false))
-		result.BuildID = &queued.BuildId
-	}
-	try.IO(tx.Commit(), platform.CodeInternal, false, "发布消费与构建接受提交失败")
-	if result.BuildID != nil {
-		_ = build.DispatchBuild(ctx, op, *result.BuildID)
-	}
+	try.IO(tx.Commit(), platform.CodeInternal, false, "发布事件消费提交失败")
 	return result, nil
+}
+
+type HandleWithdrawalInput struct {
+	DocumentID         string                 `json:"documentId"`
+	VisibilityRevision int                    `json:"visibilityRevision"`
+	Event              platform.EventEnvelope `json:"event"`
+}
+type HandleWithdrawalResult struct {
+	Removed bool `json:"removed"`
+}
+
+// HandleWithdrawal 删掉撤回文档的章节树，并请求重算全站概括。
+func HandleWithdrawal(ctx context.Context, op platform.OperationContext, input HandleWithdrawalInput) (_ HandleWithdrawalResult, caught error) {
+	defer try.Return(&caught)
+	var payload struct {
+		SiteID             string `json:"siteId"`
+		DocumentID         string `json:"documentId"`
+		VisibilityRevision int    `json:"visibilityRevision"`
+		DataEpoch          string `json:"dataEpoch"`
+	}
+	try.RejectIf(json.Unmarshal(input.Event.Payload, &payload) != nil || input.Event.EventType != "content.publication.withdrawn" || payload.SiteID != op.Actor.SiteID || payload.DocumentID != input.DocumentID || input.DocumentID != input.Event.SubjectID || payload.VisibilityRevision != input.VisibilityRevision || int64(input.VisibilityRevision) != input.Event.Revision || payload.DataEpoch != op.DataEpoch, platform.CodeValidation, false, "撤回事件引用或水位不一致")
+	work, tx, cancel := try.Triple(indexer.BeginWrite(ctx, op))
+	defer cancel()
+	defer tx.Rollback()
+	if !try.Value(indexer.ConsumeInbox(work, op, input.Event, tx)) {
+		return HandleWithdrawalResult{}, nil
+	}
+	if !try.Value(advanceWatermark(work, tx, op, input.DocumentID, input.VisibilityRevision, true)) {
+		try.IO(tx.Commit(), platform.CodeInternal, false, "旧撤回事件消费提交失败")
+		return HandleWithdrawalResult{}, nil
+	}
+	try.Check(tree.Remove(work, tx, op, input.DocumentID))
+	try.Check(overview.RequestRefresh(work, tx, op))
+	try.IO(tx.Commit(), platform.CodeInternal, false, "撤回事件消费提交失败")
+	return HandleWithdrawalResult{Removed: true}, nil
+}
+
+// advanceWatermark 按可见性版本丢弃乱序到达的旧事件；返回 false 表示事件已过时。
+func advanceWatermark(ctx context.Context, tx *sql.Tx, op platform.OperationContext, documentID string, revision int, withdrawn bool) (_ bool, caught error) {
+	defer try.Return(&caught)
+	var known int
+	err := tx.QueryRowContext(ctx, `SELECT visibility_revision FROM document_watermarks WHERE site_id=? AND data_epoch=? AND document_id=?`, op.Actor.SiteID, op.DataEpoch, documentID).Scan(&known)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, platform.NormalizeIOError(err, platform.CodeInternal, false, "发布消费水位读取失败")
+	}
+	if known >= revision {
+		return false, nil
+	}
+	try.IO(platform.Exec(ctx, tx, `INSERT INTO document_watermarks(site_id,data_epoch,document_id,visibility_revision,withdrawn) VALUES(?,?,?,?,?) ON CONFLICT(site_id,data_epoch,document_id) DO UPDATE SET visibility_revision=excluded.visibility_revision,withdrawn=excluded.withdrawn`, op.Actor.SiteID, op.DataEpoch, documentID, revision, withdrawn), platform.CodeInternal, false, "发布消费水位保存失败")
+	return true, nil
 }

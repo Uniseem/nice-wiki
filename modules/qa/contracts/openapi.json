@@ -2279,15 +2279,6 @@
       "ContentReadPublicTreeResult": {
         "$ref": "../../content/contracts/types.json#/$defs/ReadPublicTreeResult"
       },
-      "KnowledgeCreateQueryEmbeddingResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/CreateQueryEmbeddingResult"
-      },
-      "KnowledgeSearchResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/RetrieveResult"
-      },
-      "KnowledgeReadSectionsResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadSectionsResult"
-      },
       "MemoryResolveContextResult": {
         "$ref": "../../memory/contracts/types.json#/$defs/ResolveContextResult"
       },
@@ -2349,9 +2340,6 @@
       "ContentPublicationWithdrawn": {
         "$ref": "../../content/contracts/types.json#/$defs/PublicationWithdrawnPayload"
       },
-      "KnowledgeIndexRetired": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/EventIndexRetiredPayload"
-      },
       "MemoryContextChanged": {
         "$ref": "../../memory/contracts/types.json#/$defs/EventMemoryContextChangedPayload"
       },
@@ -2373,14 +2361,17 @@
       "LocalizationReadTranslationResult": {
         "$ref": "../../localization/contracts/types.json#/$defs/ReadTranslationResult"
       },
-      "KnowledgeReadDocumentChunksResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadDocumentChunksResult"
-      },
       "KnowledgeReadSiteOverviewResult": {
         "$ref": "../../knowledge/contracts/types.json#/$defs/ReadSiteOverviewResult"
       },
       "QaCacheReuseDecision": {
         "$ref": "./types.json#/$defs/CacheReuseDecision"
+      },
+      "KnowledgeSearchDocumentsResult": {
+        "$ref": "../../knowledge/contracts/types.json#/$defs/SearchDocumentsResult"
+      },
+      "KnowledgeReadDocumentTreeResult": {
+        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadDocumentTreeResult"
       }
     }
   },
@@ -2393,9 +2384,6 @@
     "ContentValidatePublicationsResult",
     "ContentReadPublishedRevisionResult",
     "ContentReadPublicTreeResult",
-    "KnowledgeCreateQueryEmbeddingResult",
-    "KnowledgeSearchResult",
-    "KnowledgeReadSectionsResult",
     "MemoryResolveContextResult",
     "ModelTaskAvailabilityResult",
     "CreateInvocationResult",
@@ -2415,7 +2403,6 @@
     "QaEquivalenceDecision",
     "ContentPublicationChanged",
     "ContentPublicationWithdrawn",
-    "KnowledgeIndexRetired",
     "MemoryContextChanged",
     "JobsRequestCancelResult",
     "GuardQueueSessionAdmissionResult",
@@ -2423,8 +2410,9 @@
     "LookupInvocationResult",
     "KnowledgeReadDocumentIndexResult",
     "LocalizationReadTranslationResult",
-    "KnowledgeReadDocumentChunksResult",
     "KnowledgeReadSiteOverviewResult",
-    "QaCacheReuseDecision"
+    "QaCacheReuseDecision",
+    "KnowledgeSearchDocumentsResult",
+    "KnowledgeReadDocumentTreeResult"
   ]
 }

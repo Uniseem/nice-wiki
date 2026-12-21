@@ -49,12 +49,6 @@ func main() {
 		}
 		return
 	}
-	if handled, err := knowledge.RunParserChild(); handled {
-		if err != nil {
-			os.Exit(lifecycle.ExitFailure)
-		}
-		return
-	}
 	os.Exit(start(os.Args[1:]))
 }
 

@@ -11,7 +11,7 @@
       "event": "content.publication.withdrawn",
       "version": 1,
       "consumer": "knowledge",
-      "handler": "knowledge.RetireDocumentIndex"
+      "handler": "knowledge.HandleWithdrawal"
     },
     {
       "event": "content.resources.changed",

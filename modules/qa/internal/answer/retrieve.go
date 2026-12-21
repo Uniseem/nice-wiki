@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"sort"
 	"strings"
 	"time"
@@ -19,156 +18,75 @@ import (
 )
 
 type RetrieveEvidenceInput struct {
-	TurnID     string                    `json:"turnId"`
-	Normalized string                    `json:"normalized"`
-	Policy     gen.TypesQaPolicy         `json:"policy"`
-	Embedding  *qaruntime.QueryEmbedding `json:"embedding,omitempty"`
-	Language   string                    `json:"language"`
-	// SkipRerank 为真时知识检索不调用重排模型（访客全文搜索），按关键词与向量融合后的排名选材。
-	SkipRerank  bool `json:"skipRerank,omitempty"`
-	LexicalOnly bool `json:"-"`
-	// Select 是材料筛选：给出候选片段，返回要保留的片段 ID；nil 表示原样使用。
-	Select func([]EvidenceCandidate) []string `json:"-"`
-}
-
-// EvidenceCandidate 是交给材料筛选的一段候选材料；Document 和 BlockID 用来找它的英文译文。
-type EvidenceCandidate struct {
-	ChunkID, Text string
-	Document      gen.PublishedRevisionRef
-	BlockID       string
+	TurnID     string            `json:"turnId"`
+	Normalized string            `json:"normalized"`
+	Policy     gen.TypesQaPolicy `json:"policy"`
+	Language   string            `json:"language"`
 }
 type RetrieveEvidenceResult struct {
-	Citations        []gen.Citation `json:"citations"`
-	EvidenceText     string         `json:"evidenceText"`
-	IndexVersionHash string         `json:"indexVersionHash"`
-	Truncated        bool           `json:"truncated"`
-}
-type evidenceChunk struct {
-	Ordinal       int                      `json:"ordinal"`
-	Asset         *platform.AssetRef       `json:"asset,omitempty"`
-	ChunkID       string                   `json:"chunkId"`
-	Document      gen.PublishedRevisionRef `json:"document"`
-	Block         gen.BlockRef             `json:"block"`
-	Text          string                   `json:"text"`
-	ChunkHash     string                   `json:"chunkHash"`
-	TokenCount    int                      `json:"tokenCount"`
-	SourceOffsets []int                    `json:"sourceOffsets"`
-	ByteStart     int                      `json:"byteStart"`
-	ByteEnd       int                      `json:"byteEnd"`
+	Citations    []gen.Citation `json:"citations"`
+	EvidenceText string         `json:"evidenceText"`
+	Truncated    bool           `json:"truncated"`
 }
 
+// RetrieveEvidence 在知识库的 PageIndex 章节树里按关键词检索，每个命中章节给一条引用（锚到章节第一个块）和一段摘录材料。
 func RetrieveEvidence(ctx context.Context, op platform.OperationContext, input RetrieveEvidenceInput) (_ RetrieveEvidenceResult, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
-	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识证据权威未装配")
-	embedding := input.Embedding
-	unconfiguredSpace := input.Policy.RetrievalSpace.Provider == "unconfigured" || input.Policy.RetrievalSpace.SpaceId == ""
-	if embedding == nil && !input.LexicalOnly && !unconfiguredSpace {
-		created := try.Value(AcquireQueryEmbedding(ctx, op, AcquireQueryEmbeddingInput{CanonicalQuestion: input.Normalized, Space: input.Policy.RetrievalSpace}))
-		embedding = &created.Embedding
+	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识检索权威未装配")
+	raw := try.Value(runtime.Knowledge.SearchDocuments(qaruntime.ServiceReadContext(ctx, op), map[string]any{"query": input.Normalized, "limit": 8}))
+	var response struct {
+		Hits []struct {
+			DocumentID string                   `json:"documentId"`
+			Reference  gen.PublishedRevisionRef `json:"reference"`
+			NodeID     string                   `json:"nodeId"`
+			Section    string                   `json:"section"`
+			Excerpt    string                   `json:"excerpt"`
+			Blocks     []struct {
+				BlockID string `json:"blockId"`
+			} `json:"blocks"`
+		} `json:"hits"`
 	}
-	search := func() (_ []evidenceChunk, _ bool, _ string, caught error) {
-		defer try.Return(&caught)
-		request := map[string]any{"query": input.Normalized, "language": runtime.BaseLanguage, "space": input.Policy.RetrievalSpace, "maximumTokens": min(4096, input.Policy.MaximumContextTokens), "lexicalOnly": input.LexicalOnly}
-		if embedding != nil {
-			request["embedding"] = embedding
-		}
-		if permit := runtime.Permit(); permit != nil {
-			request["admissionPermit"] = permit
-		}
-		if input.SkipRerank {
-			request["skipRerank"] = true
-		}
-		raw := try.Value(runtime.Knowledge.SearchKnowledge(qaruntime.ServiceReadContext(ctx, op), request))
-		var response struct {
-			Result struct {
-				Candidates []struct {
-					Chunk evidenceChunk `json:"chunk"`
-				} `json:"candidates"`
-				Space            gen.EmbeddingSpace `json:"space"`
-				IndexVersionHash string             `json:"indexVersionHash"`
-				Truncated        bool               `json:"truncated"`
-			} `json:"result"`
-		}
-		try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeSearchResult", raw, &response))
-		try.RejectIf((!unconfiguredSpace && response.Result.Space != input.Policy.RetrievalSpace) || len(response.Result.Candidates) > 8, platform.CodeIntegrityError, false, "证据结果空间或数量不一致")
-		chunks := make([]evidenceChunk, 0, len(response.Result.Candidates))
-		for _, candidate := range response.Result.Candidates {
-			chunks = append(chunks, candidate.Chunk)
-		}
-		return chunks, response.Result.Truncated, response.Result.IndexVersionHash, nil
-	}
-	found, truncated, indexVersion := try.Triple(search())
-	original := make(map[string]evidenceChunk)
-	candidates := make([]evidenceChunk, 0, len(found))
-	for _, chunk := range found {
-		if _, exists := original[chunk.ChunkID]; !exists {
-			original[chunk.ChunkID] = chunk
-			candidates = append(candidates, chunk)
-		}
-	}
-	if input.Select != nil && len(candidates) > 0 {
-		offered := make([]EvidenceCandidate, len(candidates))
-		for i, chunk := range candidates {
-			offered[i] = EvidenceCandidate{ChunkID: chunk.ChunkID, Text: chunk.Text, Document: chunk.Document, BlockID: chunk.Block.BlockId}
-		}
-		keep := map[string]bool{}
-		for _, id := range input.Select(offered) {
-			keep[id] = true
-		}
-		kept := candidates[:0]
-		for _, chunk := range candidates {
-			if keep[chunk.ChunkID] {
-				kept = append(kept, chunk)
-			}
-		}
-		candidates = kept
-	}
-	ids := make([]string, 0, 8)
-	refs := make([]gen.PublishedRevisionRef, 0, 8)
-	budget := 4096
-	for _, chunk := range candidates {
-		if len(ids) == 8 || chunk.TokenCount > budget {
-			continue
-		}
-		budget -= chunk.TokenCount
-		ids = append(ids, chunk.ChunkID)
-		refs = append(refs, chunk.Document)
-	}
-	result := RetrieveEvidenceResult{Citations: make([]gen.Citation, 0), EvidenceText: "[]", IndexVersionHash: indexVersion, Truncated: truncated || len(ids) < len(candidates)}
-	if len(ids) == 0 {
-		try.RejectIf(truncated && input.Select == nil, platform.CodeBudgetExceeded, false, "材料预算不足，不能把未召回材料当作无来源答案")
-		return result, nil
-	}
-	raw := try.Value(runtime.Knowledge.ReadSections(qaruntime.ServiceReadContext(ctx, op), struct {
-		IDs  []string                   `json:"chunkIds"`
-		Refs []gen.PublishedRevisionRef `json:"documentRefs"`
-	}{ids, refs}))
-	var sections struct {
-		Chunks []evidenceChunk `json:"chunks"`
-	}
-	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeReadSectionsResult", raw, &sections))
-	try.RejectIf(len(sections.Chunks) != len(ids), platform.CodeStaleResult, false, "证据片段读取不完整")
+	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeSearchDocumentsResult", raw, &response))
 	type material struct {
 		CitationID string `json:"citationId"`
 		Text       string `json:"text"`
 	}
-	materials := make([]material, 0, len(ids))
-	tokens := 0
-	seen := make(map[string]bool)
-	for _, chunk := range sections.Chunks {
-		prior, exists := original[chunk.ChunkID]
-		a, _ := platform.CanonicalJSON(prior)
-		b, _ := platform.CanonicalJSON(chunk)
-		try.RejectIf(!exists || seen[chunk.ChunkID] || string(a) != string(b) || platform.HashBytes([]byte(chunk.Text)) != chunk.ChunkHash || len(chunk.SourceOffsets) != len(chunk.Text) || chunk.TokenCount > min(4096, input.Policy.MaximumContextTokens)-tokens, platform.CodeStaleResult, false, "证据来源、摘要、偏移或预算已变化")
-		seen[chunk.ChunkID] = true
-		tokens += chunk.TokenCount
-		document := try.Value(qaruntime.ReadPublishedDocument(ctx, op, chunk.Document))
-		citationID := "citation." + platform.HashBytes([]byte(input.TurnID+":"+chunk.ChunkID))
-		citation := gen.Citation{CitationId: citationID, Document: chunk.Document, Block: chunk.Block, ChunkId: chunk.ChunkID, ExcerptHash: chunk.ChunkHash, Title: document.Metadata.Title, VisibilityRevision: document.VisibilityRevision}
-		checked := try.Value(qaruntime.ValidateCitations(ctx, op, []gen.Citation{citation}, input.Language))
+	result := RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
+	materials := []material{}
+	documents := map[string]qaruntime.PublishedDocument{}
+	budget := min(16000, input.Policy.MaximumContextTokens*3)
+	for _, hit := range response.Hits {
+		document, cached := documents[hit.Reference.PublishedRevisionId]
+		if !cached {
+			read, err := qaruntime.ReadPublishedDocument(ctx, op, hit.Reference)
+			if err != nil {
+				continue // 文档已撤回或换了修订，章节树稍后会同步
+			}
+			document, documents[hit.Reference.PublishedRevisionId] = read, read
+		}
+		blockID := ""
+		for _, block := range hit.Blocks {
+			if _, ok := document.Blocks[block.BlockID]; ok {
+				blockID = block.BlockID
+				break
+			}
+		}
+		text := hit.Section + "\n" + hit.Excerpt
+		if blockID == "" || utf8.RuneCountInString(text) > budget {
+			result.Truncated = result.Truncated || blockID != ""
+			continue
+		}
+		budget -= utf8.RuneCountInString(text)
+		citationID := "citation." + platform.HashBytes([]byte(input.TurnID+":"+hit.Reference.PublishedRevisionId+":"+hit.NodeID))
+		citation := gen.Citation{CitationId: citationID, Document: hit.Reference, Block: gen.BlockRef{Document: hit.Reference, BlockId: blockID, BlockHash: document.Blocks[blockID]},
+			ChunkId: "section." + platform.HashBytes([]byte(hit.Reference.PublishedRevisionId+":"+hit.NodeID)), ExcerptHash: platform.HashBytes([]byte(text)), Title: document.Metadata.Title, VisibilityRevision: document.VisibilityRevision}
+		checked, err := qaruntime.ValidateCitations(ctx, op, []gen.Citation{citation}, input.Language)
+		if err != nil || len(checked) == 0 {
+			continue
+		}
 		result.Citations = append(result.Citations, checked[0])
-		materials = append(materials, material{citationID, chunk.Text})
+		materials = append(materials, material{citationID, text})
 	}
 	encoded, _ := json.Marshal(materials)
 	result.EvidenceText = string(encoded)
@@ -185,8 +103,8 @@ type searchHit = struct {
 	Title   string `json:"title"`
 }
 
-// SearchDocuments 是访客全文搜索（⌘K 里按回车）：消费一次 qa.ask 准入，复用问答的查询向量缓存，
-// 在知识索引上做关键词 + 向量混合检索，不调用重排模型；返回命中段落的标题、带段落锚点的访客语言链接和节选。
+// SearchDocuments 是访客全文搜索（⌘K 里按回车）：消费一次 qa.ask 准入，在知识库的 PageIndex 章节树里做关键词检索，
+// 返回命中章节的标题、带段落锚点的访客语言链接和节选；章节树还没建好时直接按公开正文块检索。
 // 节选是基准语言原文，访客语言不是基准语言时不返回节选，免得页面里混进另一种语言。结束时释放准入的并发占位。
 // 搜索是只读的，不做幂等回执：客户端重试时换新的幂等键，入口会领新的准入。
 func SearchDocuments(ctx context.Context, op platform.OperationContext, input SearchDocumentsInput) (result SearchDocumentsResult, caught error) {
@@ -223,12 +141,12 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 	permit := platform.AdmissionPermit{AdmissionID: input.Admission.AdmissionId, RequestID: input.Admission.RequestId, SubjectID: input.Admission.SubjectId, Action: input.Admission.Action, Token: input.Admission.Token, ExpiresAt: input.Admission.ExpiresAt.UTC().Format(time.RFC3339Nano), SessionBudgetScope: input.Admission.SessionBudgetScope, NetworkBudgetScope: input.Admission.NetworkBudgetScope, DataEpoch: input.Admission.DataEpoch, Audience: string(input.Admission.Audience)}
 	validated := try.Value(admission.ValidateAdmission(ctx, op, admission.ValidateAdmissionInput{Admission: permit, Action: "qa.ask"}))
 	defer release()
-	// 和问答轮次一样，发模型前固定可信费用类别为 qa：查询向量按问答档位计费。
+	// 和问答轮次一样固定可信费用类别为 qa：访客语言不是基准语言时，兜底检索会调用提问翻译。
 	op.CostClass = platform.CostClassQA
 	runtime.SetPermit(validated.Permit)
 	ctx = qaruntime.WithRuntime(ctx, runtime)
 	canonical := try.Value(normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage}))
-	found, retrieveErr := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language, SkipRerank: true})
+	found, retrieveErr := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language})
 	if retrieveErr != nil {
 		var problem *platform.Error
 		if !errors.As(retrieveErr, &problem) || problem.Code != platform.CodeDependencyUnavailable {
@@ -260,7 +178,7 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 	return result, nil
 }
 
-// searchPublishedBlocks 在未配置向量索引或索引尚未构建完成时，直接按权威公开正文块做关键词检索并校验访客语言锚点。
+// searchPublishedBlocks 在章节树尚未建好时，直接按权威公开正文块做关键词检索并校验访客语言锚点。
 func searchPublishedBlocks(ctx context.Context, op platform.OperationContext, runtime qaruntime.Runtime, query, language string) (_ SearchDocumentsResult, caught error) {
 	defer try.Return(&caught)
 	result := SearchDocumentsResult{Results: []searchHit{}}
@@ -383,39 +301,6 @@ func clipExcerpt(text string, limit int) string {
 		return text
 	}
 	return string([]rune(text)[:limit]) + "…"
-}
-
-type AcquireQueryEmbeddingInput struct {
-	CanonicalQuestion string             `json:"canonicalQuestion"`
-	Space             gen.EmbeddingSpace `json:"space"`
-}
-type AcquireQueryEmbeddingResult struct {
-	Embedding qaruntime.QueryEmbedding `json:"embedding"`
-}
-
-func AcquireQueryEmbedding(ctx context.Context, op platform.OperationContext, input AcquireQueryEmbeddingInput) (_ AcquireQueryEmbeddingResult, caught error) {
-	defer try.Return(&caught)
-	runtime := try.Value(qaruntime.FromContext(ctx))
-	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识查询嵌入权威未装配")
-	try.RejectIf(op.CostClass == platform.CostClassQA && runtime.Permit() == nil, platform.CodeForbidden, false, "查询嵌入缺少已消费准入许可")
-	queryHash := platform.HashBytes([]byte(input.CanonicalQuestion))
-	key := "qa.query." + platform.HashBytes([]byte(op.RootOperationID+":"+queryHash+":"+input.Space.SpaceId))
-	raw := try.Value(runtime.Knowledge.CreateQueryEmbedding(qaruntime.ServiceReadContext(ctx, op), struct {
-		Query  string                    `json:"query"`
-		Space  gen.EmbeddingSpace        `json:"space"`
-		Key    string                    `json:"idempotencyKey"`
-		Permit *platform.AdmissionPermit `json:"admissionPermit,omitempty"`
-	}{input.CanonicalQuestion, input.Space, key, runtime.Permit()}))
-	var result AcquireQueryEmbeddingResult
-	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeCreateQueryEmbeddingResult", raw, &result))
-	embedding := result.Embedding
-	try.RejectIf(embedding.QueryHash != queryHash || embedding.Space != input.Space || embedding.DataEpoch != op.DataEpoch || len(embedding.Vector) != input.Space.Dimensions, platform.CodeIntegrityError, false, "查询嵌入身份、空间或维度不一致")
-	for _, value := range embedding.Vector {
-		try.RejectIf(math.IsNaN(value) || math.IsInf(value, 0), platform.CodeIntegrityError, false, "查询嵌入包含非有限分量")
-	}
-	encoded, _ := platform.CanonicalJSON(embedding.Vector)
-	try.RejectIf(platform.HashBytes(encoded) != embedding.VectorHash, platform.CodeIntegrityError, false, "查询嵌入摘要不一致")
-	return result, nil
 }
 
 // TranslateQuestion 用问答模型将本轮提问译成站点基准语言。对话仍保存访客原话。

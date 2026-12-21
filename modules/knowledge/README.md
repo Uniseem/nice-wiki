@@ -1,6 +1,10 @@
-# M08 知识入库与混合检索
+# M08 知识库（PageIndex）
 
-将content权威发布修订与media授权资源转换为版本化分块、词项和向量索引；只返回经权威可见性校验的材料。
+文档发布后，把 content 的权威发布正文转成 Markdown，交给内嵌的开源 [PageIndex](https://github.com/VectifyAI/PageIndex) 建章节树；章节摘要、文档描述和全站概括由知识库模型（任务 `knowledge.summary`）经模型网关生成。问答读章节树、按关键词检索章节、读全站概括和分层目录导航。不使用嵌入模型和向量索引。
+
+- 建树：`internal/tree/build.go`（后台循环逐篇建树，PageIndex 子进程见 `libs/platform/pageindex`）。
+- 读取与检索：`internal/tree/read.go`、`internal/tree/guide.go`；全站概括：`internal/overview`。
+- 旧版向量索引的数据表保留不再使用；`docs/` 下部分设计文档仍描述旧的分块与向量方案，以代码和合同为准。
 
 - [requirements](docs/requirements.md)
 - [architecture](docs/architecture.md)

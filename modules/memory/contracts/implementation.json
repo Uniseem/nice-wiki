@@ -2821,7 +2821,6 @@
   ],
   "jobHandlers": {
     "memory.assistant": "memory.RunAssistant",
-    "memory.overview": "memory.UpdateProjectOverview",
     "memory.glossary-dispatch": "memory.DispatchGlossaryCommand"
   },
   "jobTypes": [],

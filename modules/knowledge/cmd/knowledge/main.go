@@ -9,11 +9,5 @@ import (
 )
 
 func main() {
-	if handled, err := knowledge.RunParserChild(); handled {
-		if err != nil {
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
 	os.Exit(lifecycle.RunService(knowledge.Service()))
 }

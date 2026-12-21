@@ -1,82 +1,36 @@
-import { Button, ProgressBar, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@ui/kit';
+import { Button, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow } from '@ui/kit';
 import { DatabaseRegular as Database } from '@fluentui/react-icons';
-import { api, codeMeaning, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, FormGrid, LoadingBlock, newKey, Notice, NumberInput, PageHeader, Panel, SelectInput, StatusChip, SwitchInput, useAction, useLoad, t } from '@ui';
-import { useEffect, useMemo, useState } from 'react';
+import { api, confirmAction, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, Notice, PageHeader, Panel, StatusChip, useAction, useLoad, t } from '@ui';
+import { useEffect } from 'react';
 
-type ProfileOption = { profileId: string; label: string; tier: string; usable: boolean; space?: unknown };
-type DocOption = { documentId: string; title: string; reference: unknown };
-type Options = { modelsState: string; modelErrorCode?: string; profiles: ProfileOption[]; documents: DocOption[]; baseLanguage: string; siteOverview?: string; siteOverviewUpdatedAt?: string };
-type Config = { configId: string; version: number; enabled: boolean; embeddingProfileId: string; space: unknown; chunkTokens: number; overlapTokens: number; language: string };
-type Build = { buildId: string; document: { documentId: string; publishedRevisionId?: string }; space?: unknown; state: string; failureCode?: string | null; completedChunks: number; totalChunks: number; createdAt?: string };
+type TreeStatus = { documentId: string; title: string; state: 'ready' | 'pending' | 'failed'; sections: number; failure: string; updatedAt: string };
+type Trees = { documents: TreeStatus[]; runtimeAvailable: boolean; siteOverview: string; siteOverviewUpdatedAt?: string };
 
-const terminal = new Set(['active', 'cancelled', 'failed', 'superseded']);
-const stateText: Record<string, { label: string; tone: 'success' | 'accent' | 'danger' | 'default' | 'warning' }> = {
-  active: { label: t('生效中'), tone: 'success' }, queued: { label: t('排队中'), tone: 'default' }, fetching: { label: t('读取正文'), tone: 'accent' },
-  extracting: { label: t('提取内容'), tone: 'accent' }, chunking: { label: t('切块中'), tone: 'accent' }, embedding: { label: t('生成向量'), tone: 'accent' },
-  validating: { label: t('校验中'), tone: 'accent' }, failed: { label: t('失败'), tone: 'danger' }, cancelled: { label: t('已取消'), tone: 'default' }, superseded: { label: t('已被替换'), tone: 'default' },
+const stateText: Record<TreeStatus['state'], { label: string; tone: 'success' | 'accent' | 'danger' }> = {
+  ready: { label: t('已建好'), tone: 'success' }, pending: { label: t('排队中'), tone: 'accent' }, failed: { label: t('失败'), tone: 'danger' },
 };
 
 export default function KnowledgePage() {
-  const options = useLoad((signal) => api<Options>('/v1/index-options', { signal }), []);
-  const config = useLoad((signal) => api<{ config: Config }>('/v1/index-config', { signal }).then((result) => result.config).catch(() => null), []);
-  const builds = useLoad((signal) => api<{ builds: Build[] }>('/v1/builds?limit=50', { signal }).then((result) => result.builds), []);
+  const trees = useLoad((signal) => api<Trees>('/v1/document-trees', { signal }), []);
   const { busy, run } = useAction();
-  const [form, setForm] = useState({ profileId: '', enabled: true, chunkTokens: 512, overlapTokens: 64 });
-
+  const pending = (trees.data?.documents ?? []).some((doc) => doc.state === 'pending');
   useEffect(() => {
-    const c = config.data;
-    if (c) setForm({ profileId: c.embeddingProfileId, enabled: c.enabled, chunkTokens: c.chunkTokens, overlapTokens: c.overlapTokens });
-  }, [config.data]);
-
-  const running = (builds.data ?? []).some((build) => !terminal.has(build.state));
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(builds.reload, 5000);
+    if (!pending) return;
+    const timer = setInterval(trees.reload, 5000);
     return () => clearInterval(timer);
-  }, [running, builds.reload]);
+  }, [pending, trees.reload]);
 
-  const latest = useMemo(() => {
-    const current = new Map((options.data?.documents ?? []).map((doc) => [doc.documentId, (doc.reference as { publishedRevisionId?: string } | null)?.publishedRevisionId]));
-    const space = JSON.stringify(config.data?.space ?? null);
-    const rank = (state: string) => state === 'active' ? 3 : terminal.has(state) ? 1 : 2;
-    const map = new Map<string, Build>();
-    for (const build of builds.data ?? []) {
-      if (build.document.publishedRevisionId !== current.get(build.document.documentId) || JSON.stringify(build.space ?? null) !== space) continue;
-      const seen = map.get(build.document.documentId);
-      if (!seen || rank(build.state) > rank(seen.state)) map.set(build.document.documentId, build);
-    }
-    return map;
-  }, [builds.data, options.data, config.data]);
-
-  const saveConfig = () => run(async () => {
-    const profile = options.data?.profiles.find((item) => item.profileId === form.profileId);
-    if (!profile?.space) throw new Error(t('请选择可用的嵌入档位'));
-    const current = config.data;
-    const idempotencyKey = newKey();
-    await api('/v1/index-config', {
-      method: 'PUT', idempotencyKey, body: {
-        idempotencyKey, expectedVersion: current?.version ?? 0, config: {
-          configId: current?.configId ?? newKey(), version: current?.version ?? 0, enabled: form.enabled, embeddingProfileId: profile.profileId, space: profile.space,
-          chunkTokens: form.chunkTokens, overlapTokens: form.overlapTokens, language: options.data!.baseLanguage,
-        },
-      },
-    });
-    config.reload();
-  }, t('索引配置已保存'));
-
-  const build = async (docs: DocOption[]) => {
+  const rebuild = async (docs: TreeStatus[] | null) => {
     const ok = await confirmAction({
-      title: docs.length === 1 ? t('为“{0}”建立索引？', docs[0].title) : t('为全部 {0} 篇文档建立索引？', docs.length),
-      body: t('会调用嵌入模型（向量）处理正文。已经是最新的文档会直接复用。'), confirmLabel: t('开始'), tone: 'warning',
+      title: docs?.length === 1 ? t('重建“{0}”的章节树？', docs[0].title) : t('重建全部文档的章节树？'),
+      body: t('会用知识库模型重新生成章节摘要。正文没变的章节直接复用已有结果。'), confirmLabel: t('开始'), tone: 'warning',
     });
     if (!ok) return;
     await run(async () => {
-      for (const doc of docs) {
-        const idempotencyKey = newKey();
-        await api('/v1/builds', { method: 'POST', idempotencyKey, body: { idempotencyKey, document: doc.reference, force: false } });
-      }
-      builds.reload();
-    }, t('已提交索引任务'));
+      const idempotencyKey = newKey();
+      await api('/v1/document-trees:rebuild', { method: 'POST', idempotencyKey, body: { idempotencyKey, ...(docs ? { documentIds: docs.map((doc) => doc.documentId) } : {}) } });
+      trees.reload();
+    }, t('已排队重建'));
   };
 
   const refreshOverview = () => run(async () => {
@@ -84,122 +38,45 @@ export default function KnowledgePage() {
     await api('/v1/site-overview:refresh', { method: 'POST', idempotencyKey, body: { idempotencyKey } });
   }, t('已开始重新生成，几分钟后刷新查看'));
 
-  const cancel = (item: Build) => run(async () => {
-    const idempotencyKey = newKey();
-    await api(`/v1/builds/${item.buildId}/cancel`, { method: 'POST', idempotencyKey, body: { buildId: item.buildId, reason: t('管理员取消'), idempotencyKey } });
-    builds.reload();
-  }, t('已取消'));
-
-  if (options.error && !options.data) return <ErrorBlock error={options.error} onRetry={options.reload} />;
-  const o = options.data;
-  const embeddingProfiles = o?.profiles.filter((profile) => profile.tier === 'embedding') ?? [];
-  const titleOf = (id: string) => o?.documents.find((doc) => doc.documentId === id)?.title ?? t('已撤回或删除的文档');
-  const enabled = !!config.data?.enabled;
-
+  if (trees.error && !trees.data) return <ErrorBlock error={trees.error} onRetry={trees.reload} />;
+  const data = trees.data;
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t('知识索引')} description={t('把已发布的文档切块并生成向量，供 AI 问答检索。建立索引会调用嵌入模型。')} />
-      {!o ? <LoadingBlock lines={5} /> : (
+      <PageHeader title={t('知识库')} description={t('文档发布后，用开源 PageIndex 按标题建章节树，并由知识库模型给每节写摘要，供 AI 问答浏览和检索。不需要嵌入模型。')} />
+      {!data ? <LoadingBlock lines={5} /> : (
         <>
-          {o.modelsState !== 'ready' && <Notice status="warning" title={t('模型目录暂不可用')}>{t('无法配置索引（{0}）。请先检查“模型接入”。', o.modelErrorCode ?? o.modelsState)}</Notice>}
-          {o.modelsState === 'ready' && !embeddingProfiles.length && <Notice status="warning" title={t('还没有向量档位')}>{t('先在“模型接入”里添加带“向量”能力的模型，并生成档位。')}</Notice>}
-          <div className="grid gap-6 xl:grid-cols-5">
-            <Panel className="xl:col-span-2" title={t('入库配置')} description={t('切块越小检索越精细，但块数更多、调用次数更多。')}>
-              <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void saveConfig(); }}>
-                <SelectInput
-                  isRequired
-                  label={t('嵌入档位')}
-                  options={embeddingProfiles.map((profile) => ({ value: profile.profileId, label: profile.usable ? profile.label : t('{0}（不可用）', profile.label), disabled: !profile.usable }))}
-                  value={form.profileId}
-                  onChange={(profileId) => setForm({ ...form, profileId })}
-                />
-                <FormGrid>
-                  <NumberInput label={t('分块大小（词元）')} maxValue={1024} minValue={128} step={64} value={form.chunkTokens} onChange={(chunkTokens) => setForm({ ...form, chunkTokens })} />
-                  <NumberInput label={t('块间重叠（词元）')} maxValue={128} minValue={0} step={16} value={form.overlapTokens} onChange={(overlapTokens) => setForm({ ...form, overlapTokens })} />
-                </FormGrid>
-                <SwitchInput description={t('关闭后不再为文档建立新索引。')} isSelected={form.enabled} label={t('启用入库')} onChange={(value) => setForm({ ...form, enabled: value })} />
-                <div className="flex justify-end"><Button isLoading={busy} label={t('保存配置')} type="submit" variant="primary" /></div>
-              </form>
-            </Panel>
-            <Panel
-              className="xl:col-span-3"
-              title={t('已发布文档')}
-              description={enabled ? t('为文档建立或刷新索引。') : t('保存并启用入库配置后才能建立索引。')}
-              actions={o.documents.length > 0 ? <Button isDisabled={busy || !enabled} label={t('全部建立索引')} size="sm" variant="secondary" onClick={() => void build(o.documents)} /> : undefined}
-            >
-              {!o.documents.length ? <EmptyBlock icon={<Database />} title={t('还没有已发布文档')} description={t('发布文档后再来建立索引。')} /> : (
-                <div className="overflow-x-auto">
-                  <Table hasHover>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHeaderCell>{t('文档')}</TableHeaderCell>
-                        <TableHeaderCell>{t('当前版本的索引')}</TableHeaderCell>
-                        <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {o.documents.map((doc) => {
-                        const last = latest.get(doc.documentId);
-                        const state = last ? stateText[last.state] ?? { label: last.state, tone: 'default' as const } : null;
-                        return (
-                          <TableRow key={doc.documentId}>
-                            <TableCell>{doc.title}</TableCell>
-                            <TableCell>
-                              {state ? <StatusChip tone={state.tone}>{state.label}</StatusChip> : <span className="text-sm text-muted">{t('未建立')}</span>}
-                              {last?.failureCode && <span className="mt-1 block text-xs text-danger" title={last.failureCode}>{codeMeaning(last.failureCode)}</span>}
-                            </TableCell>
-                            <TableCell className="text-end"><Button isDisabled={busy || !enabled} label={t('建立索引')} size="sm" variant="secondary" onClick={() => void build([doc])} /></TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </Panel>
-          </div>
+          {!data.runtimeAvailable && <Notice status="warning" title={t('没有 PageIndex 运行时')}>{t('当前程序没有内嵌 PageIndex，章节树暂时无法建立。请使用正式发布的单文件版本。')}</Notice>}
           <Panel
-            title={t('全站概括')}
-            description={o.siteOverviewUpdatedAt ? t('每天由各文档的层级摘要自下而上合成，AI 问答每次都会参考。生成于 {0}。', fmtRelative(o.siteOverviewUpdatedAt)) : t('每天由各文档的层级摘要自下而上合成，AI 问答每次都会参考。')}
-            actions={<Button isDisabled={busy} label={t('立即重新生成')} size="sm" variant="ghost" onClick={() => void refreshOverview()} />}
+            title={t('章节树')}
+            description={pending ? t('有文档在排队，每 5 秒自动刷新。') : t('每篇已发布文档一棵。没配知识库模型时只按标题建树，不写摘要。')}
+            actions={data.documents.length > 0 ? <Button isDisabled={busy} label={t('全部重建')} size="sm" variant="secondary" onClick={() => void rebuild(null)} /> : undefined}
           >
-            {o.siteOverview ? <p className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-secondary px-4 py-3 text-sm leading-6 text-foreground/90">{o.siteOverview}</p> : <p className="py-4 text-center text-sm text-muted">{t('还没有生成。建好索引后会自动生成，也可以点“立即重新生成”。')}</p>}
-          </Panel>
-          <Panel title={t('索引任务')} description={running ? t('有任务在进行，每 5 秒自动刷新。') : t('最近 50 个任务。')} actions={<Button label={t('刷新')} size="sm" variant="ghost" onClick={builds.reload} />}>
-            {builds.error ? <ErrorBlock error={builds.error} onRetry={builds.reload} /> : !builds.data ? <LoadingBlock lines={3} /> : !builds.data.length ? (
-              <p className="py-4 text-center text-sm text-muted">{t('暂无任务。')}</p>
-            ) : (
+            {!data.documents.length ? <EmptyBlock icon={<Database />} title={t('还没有已发布文档')} description={t('发布文档后会自动建立章节树。')} /> : (
               <div className="overflow-x-auto">
                 <Table hasHover>
                   <TableHeader>
                     <TableRow>
                       <TableHeaderCell>{t('文档')}</TableHeaderCell>
                       <TableHeaderCell>{t('状态')}</TableHeaderCell>
-                      <TableHeaderCell>{t('进度')}</TableHeaderCell>
+                      <TableHeaderCell>{t('章节数')}</TableHeaderCell>
                       <TableHeaderCell className="text-end">{t('操作')}</TableHeaderCell>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {builds.data.map((item) => {
-                      const state = stateText[item.state] ?? { label: item.state, tone: 'default' as const };
-                      const percent = item.totalChunks ? Math.round((item.completedChunks / item.totalChunks) * 100) : 0;
+                    {data.documents.map((doc) => {
+                      const state = stateText[doc.state];
                       return (
-                        <TableRow key={item.buildId}>
+                        <TableRow key={doc.documentId}>
                           <TableCell>
-                            <span className="block">{titleOf(item.document.documentId)}</span>
-                            {item.createdAt && <span className="text-xs text-muted">{fmtRelative(item.createdAt)}</span>}
+                            <span className="block">{doc.title}</span>
+                            <span className="text-xs text-muted">{fmtRelative(doc.updatedAt)}</span>
                           </TableCell>
                           <TableCell>
                             <StatusChip tone={state.tone}>{state.label}</StatusChip>
-                            {item.failureCode && <span className="mt-1 block text-xs text-danger" title={item.failureCode}>{codeMeaning(item.failureCode)}</span>}
+                            {doc.failure && <span className="mt-1 block max-w-md text-xs text-danger">{doc.failure}</span>}
                           </TableCell>
-                          <TableCell>
-                            <div className="flex min-w-40 items-center gap-2">
-                              <div className="flex-1"><ProgressBar isLabelHidden label={t('索引进度')} value={percent} variant={item.state === 'failed' ? 'error' : 'accent'} /></div>
-                              <span className="text-xs tabular-nums text-muted">{item.completedChunks}/{item.totalChunks}</span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-end">{!terminal.has(item.state) && <Button isDisabled={busy} label={t('取消')} size="sm" variant="ghost" onClick={() => void cancel(item)} />}</TableCell>
+                          <TableCell className="tabular-nums">{doc.state === 'ready' ? doc.sections : '—'}</TableCell>
+                          <TableCell className="text-end"><Button isDisabled={busy} label={t('重建')} size="sm" variant="ghost" onClick={() => void rebuild([doc])} /></TableCell>
                         </TableRow>
                       );
                     })}
@@ -207,6 +84,13 @@ export default function KnowledgePage() {
                 </Table>
               </div>
             )}
+          </Panel>
+          <Panel
+            title={t('全站概括')}
+            description={data.siteOverviewUpdatedAt ? t('由各文档的 PageIndex 描述合成，AI 问答每次都会参考。生成于 {0}。', fmtRelative(data.siteOverviewUpdatedAt)) : t('由各文档的 PageIndex 描述合成，AI 问答每次都会参考。')}
+            actions={<Button isDisabled={busy} label={t('立即重新生成')} size="sm" variant="ghost" onClick={() => void refreshOverview()} />}
+          >
+            {data.siteOverview ? <p className="max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-secondary px-4 py-3 text-sm leading-6 text-foreground/90">{data.siteOverview}</p> : <p className="py-4 text-center text-sm text-muted">{t('还没有生成。章节树建好后会自动生成，也可以点“立即重新生成”。')}</p>}
           </Panel>
         </>
       )}

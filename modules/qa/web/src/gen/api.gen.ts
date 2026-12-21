@@ -382,9 +382,6 @@ export interface components {
         ContentValidatePublicationsResult: components["schemas"]["ValidatePublicationsResult"];
         ContentReadPublishedRevisionResult: components["schemas"]["ReadPublishedRevisionResult"];
         ContentReadPublicTreeResult: components["schemas"]["ReadPublicTreeResult"];
-        KnowledgeCreateQueryEmbeddingResult: components["schemas"]["CreateQueryEmbeddingResult"];
-        KnowledgeSearchResult: components["schemas"]["RetrieveResult"];
-        KnowledgeReadSectionsResult: components["schemas"]["ReadSectionsResult"];
         MemoryResolveContextResult: components["schemas"]["ResolveContextResult"];
         ModelTaskAvailabilityResult: components["schemas"]["ReadTaskAvailabilityResult"];
         CreateInvocationResult: components["schemas"]["types_CreateInvocationResult"];
@@ -404,7 +401,6 @@ export interface components {
         QaEquivalenceDecision: components["schemas"]["EquivalenceDecision"];
         ContentPublicationChanged: components["schemas"]["PublicationChangedPayload"];
         ContentPublicationWithdrawn: components["schemas"]["PublicationWithdrawnPayload"];
-        KnowledgeIndexRetired: components["schemas"]["EventIndexRetiredPayload"];
         MemoryContextChanged: components["schemas"]["EventMemoryContextChangedPayload"];
         JobsRequestCancelResult: components["schemas"]["RequestCancelResult"];
         GuardQueueSessionAdmissionResult: components["schemas"]["QueueSessionAdmissionResult"];
@@ -412,9 +408,10 @@ export interface components {
         LookupInvocationResult: components["schemas"]["types_LookupInvocationResult"];
         KnowledgeReadDocumentIndexResult: components["schemas"]["ReadDocumentIndexResult"];
         LocalizationReadTranslationResult: components["schemas"]["ReadTranslationResult"];
-        KnowledgeReadDocumentChunksResult: components["schemas"]["ReadDocumentChunksResult"];
         KnowledgeReadSiteOverviewResult: components["schemas"]["ReadSiteOverviewResult"];
         QaCacheReuseDecision: components["schemas"]["CacheReuseDecision"];
+        KnowledgeSearchDocumentsResult: components["schemas"]["types_SearchDocumentsResult"];
+        KnowledgeReadDocumentTreeResult: components["schemas"]["ReadDocumentTreeResult"];
         /** @description 系统生成的不透明 ID，不含个人信息 */
         Identifier: string;
         /**
@@ -1936,111 +1933,6 @@ export interface components {
             treeRevision: components["schemas"]["Revision"];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        QueryEmbedding: {
-            /** @description 规范基准查询 */
-            queryHash: components["schemas"]["Hash"];
-            /** @description 完整空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description 向量 */
-            vector: number[];
-            /** @description 向量摘要 */
-            vectorHash: components["schemas"]["Hash"];
-            /** @description 原MG调用 */
-            invocationId: components["schemas"]["Identifier"];
-            /** @description 代际 */
-            dataEpoch: components["schemas"]["Identifier"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        CreateQueryEmbeddingResult: {
-            /** @description 可复用向量 */
-            embedding: components["schemas"]["QueryEmbedding"];
-        };
-        /** @description 资源身份、哈希、媒体类型与字节数；通过media受控读取 */
-        AssetRef: {
-            /** @description media资源稳定ID */
-            assetId: components["schemas"]["Identifier"];
-            /** @description 完整字节内容SHA256 */
-            sha256: components["schemas"]["Hash"];
-            /** @description 规范媒体类型，按允许集验证 */
-            mediaType: string;
-            /** @description 完整对象字节数，读取结束复核 */
-            byteSize: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        Chunk: {
-            /** @description 分块ID */
-            chunkId: components["schemas"]["Identifier"];
-            /** @description 权威来源 */
-            document: components["schemas"]["PublishedRevisionRef"];
-            /** @description 源块 */
-            block: components["schemas"]["BlockRef"];
-            /** @description 文内序号 */
-            ordinal: number;
-            /** @description 规范文本hash */
-            chunkHash: components["schemas"]["Hash"];
-            /** @description 仅内部检索正文 */
-            text: string;
-            /** @description 分块token */
-            tokenCount: number;
-            /** @description 源UTF8起点 */
-            byteStart: number;
-            /** @description 排他终点 */
-            byteEnd: number;
-            /** @description 资源派生来源 */
-            asset?: components["schemas"]["AssetRef"];
-            /** @description 与text的每个UTF-8字节等长；值是本源块原始UTF-8字节起点，单调且处于byteStart..byteEnd */
-            sourceOffsets: number[];
-            /** @description 新片段的真实content叶或不可变提取文本路径；缺失兼容旧整块映射，含asset时sourceOffsets映射该提取原文本，不伪装为人工正文 */
-            sourcePath?: string;
-            /** @description 机器派生背景，仅检索使用，不当作人工引文或改原偏移 */
-            contextPrefix?: string;
-            /** @description 整篇源/任务记忆/模型声明的固定机器背景版本 */
-            contextVersionHash?: components["schemas"]["Hash"];
-            /** @description contextPrefix+换行+原text经固定空间真实BPE的完整token计数，原tokenCount仍指源片段 */
-            embeddingTokenCount?: number;
-            /** @description MG真正resultAttemptId指向的opaque模型快照证明；不从attempt.state猜 */
-            contextModelSnapshotHash?: components["schemas"]["Hash"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        Candidate: {
-            /** @description 分块 */
-            chunk: components["schemas"]["Chunk"];
-            /** @description 词项名次0为缺失 */
-            lexicalRank: number;
-            /** @description 向量名次0为缺失 */
-            vectorRank: number;
-            /**
-             * Format: double
-             * @description RRF分数
-             */
-            score: number;
-            /** @description 权威可见性代数 */
-            visibilityRevision: number;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        SearchResult: {
-            /** @description 可引用材料 */
-            candidates: components["schemas"]["Candidate"][];
-            /** @description 所用空间 */
-            space: components["schemas"]["EmbeddingSpace"];
-            /** @description 所有active版本摘要 */
-            indexVersionHash: components["schemas"]["Hash"];
-            /** @description 是否词项降级 */
-            degraded: boolean;
-            /** @description 预算是否截断 */
-            truncated: boolean;
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        RetrieveResult: {
-            /** @description 可引用结果 */
-            result: components["schemas"]["SearchResult"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        ReadSectionsResult: {
-            /** @description 当前可见分块 */
-            chunks: components["schemas"]["Chunk"][];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         ResolveContextResult: {
             /** @description 任务 */
             taskId: string;
@@ -2058,10 +1950,10 @@ export interface components {
         /** @description 只读配置就绪投影，不代表供应方在线、费用额度或执行授权 */
         TaskAvailability: {
             /**
-             * @description 首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务
+             * @description 首页QA可配置能力检查的固定调用范围
              * @enum {string}
              */
-            taskId: "qa.preflight" | "qa.inspect" | "qa.answer" | "qa.translate-question";
+            taskId: "qa.answer" | "qa.translate-question";
             available: boolean;
             /** @enum {string} */
             reason: "available" | "not_configured" | "unavailable";
@@ -2483,19 +2375,6 @@ export interface components {
             occurredAt: components["schemas"]["Timestamp"];
         };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
-        EventIndexRetiredPayload: {
-            /** @description 已撤回文档 */
-            documentId: components["schemas"]["Identifier"];
-            /** @description 原发布 */
-            publishedRevisionId: components["schemas"]["Identifier"];
-            /** @description 权威可见代数 */
-            visibilityRevision: number;
-            /** @description 索引空间 */
-            spaceId: components["schemas"]["Hash"];
-            /** @description 代际 */
-            dataEpoch: components["schemas"]["Identifier"];
-        };
-        /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         EventMemoryContextChangedPayload: {
             /** @description 受影响任务 */
             taskIds: string[];
@@ -2655,22 +2534,7 @@ export interface components {
             /** @description canonical目标body SHA256，不等于source publication contentHash */
             bodyHash?: components["schemas"]["Hash"];
         };
-        /** @description 一篇文档按文内顺序的分块 */
-        DocumentChunks: {
-            documentId: components["schemas"]["Identifier"];
-            /** @description 按文内顺序；超出预算的部分不含 */
-            chunks: components["schemas"]["Chunk"][];
-            /** @description 预算不够，后面的分块没有给出 */
-            truncated: boolean;
-        };
-        /** @description 按文档读取的分块 */
-        ReadDocumentChunksResult: {
-            /** @description 按请求顺序；没有索引或已撤回的文档不出现 */
-            documents: components["schemas"]["DocumentChunks"][];
-            /** @description 读取所用活动索引版本 */
-            indexVersionHash: components["schemas"]["Hash"];
-        };
-        /** @description 全站概括：由各文档的层级摘要自下而上合成，基准语言，不超过3000字 */
+        /** @description 全站概括：由各文档的PageIndex文档描述合成，基准语言，不超过3000字 */
         ReadSiteOverviewResult: {
             /** @description 全站概括；还没生成时为空字符串 */
             overview: string;
@@ -2682,6 +2546,65 @@ export interface components {
         /** @description 快速文本模型选择完全同义的缓存问题；空字符串表示不复用 */
         CacheReuseDecision: {
             key: string;
+        };
+        /** @description 章节覆盖的一个原文块 */
+        SectionBlock: {
+            blockId: components["schemas"]["Identifier"];
+            /** @description 块的Markdown文字 */
+            text: string;
+        };
+        /** @description 命中的一个章节 */
+        SearchHit: {
+            documentId: components["schemas"]["Identifier"];
+            reference: components["schemas"]["PublishedRevisionRef"];
+            /** @description 文档标题 */
+            title: string;
+            /** @description 节点ID */
+            nodeId: string;
+            /** @description 章节标题 */
+            section: string;
+            /** @description 命中处附近的节选 */
+            excerpt: string;
+            /** @description 章节覆盖的原文块 */
+            blocks: components["schemas"]["SectionBlock"][];
+            /** @description 相关度，越大越相关 */
+            score: number;
+        };
+        /** @description 检索结果 */
+        types_SearchDocumentsResult: {
+            /** @description 按相关度降序 */
+            hits: components["schemas"]["SearchHit"][];
+        };
+        /** @description PageIndex章节树节点（md_to_tree输出） */
+        TreeNode: {
+            /** @description PageIndex节点ID */
+            nodeId: string;
+            /** @description 章节标题 */
+            title: string;
+            /** @description 在建树Markdown里的起始行 */
+            lineNum: number;
+            /** @description 章节摘要；有子章节时是本节开头部分的摘要 */
+            summary: string;
+            /** @description 子章节 */
+            nodes: components["schemas"]["TreeNode"][];
+        };
+        /** @description 一篇文档的PageIndex章节树 */
+        ReadDocumentTreeResult: {
+            documentId: components["schemas"]["Identifier"];
+            reference?: components["schemas"]["PublishedRevisionRef"];
+            /**
+             * @description ready已建好；pending排队中；failed建树失败；missing不是已发布文档
+             * @enum {string}
+             */
+            state: "ready" | "pending" | "failed" | "missing";
+            /** @description 文档标题 */
+            title: string;
+            /** @description 文档一句话描述 */
+            description: string;
+            /** @description 建树Markdown总行数 */
+            lineCount: number;
+            /** @description 顶层章节 */
+            nodes: components["schemas"]["TreeNode"][];
         };
     };
     responses: never;

@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 96 个函数：约束 33 个，参考 63 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 94 个函数：约束 33 个，参考 61 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -1646,7 +1646,7 @@ func ResolveTurnContext(ctx context.Context, op OperationContext, input ResolveT
 
 - 级别：参考
 - 文件：`modules/qa/internal/answer/retrieve.go`
-- 作用：取有源可见证据
+- 作用：在知识库PageIndex章节树里检索证据
 
 ```go
 func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEvidenceInput) (RetrieveEvidenceResult, error)
@@ -1669,12 +1669,10 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 
 **步骤**
 
-1. knowledge searchKnowledge按固定space
-2. 最多8块/4096token
-3. 对IDs调用readSections
-4. 映射可公开Citation且保留ref
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-6. 复用调用链已有embedding，否则仅AcquireQueryEmbedding一次；空候选且truncated时BUDGET_EXCEEDED，不把预算不足说成文档没提及；完整读取chunk、偏移和hash后逐引用解析当前语言href
+1. 调用knowledge:searchDocuments做关键词章节检索（最多8条）
+2. 逐条读取当前发布正文，锚到章节第一个仍存在的块并校验访客语言链接
+3. 按上下文预算截断，返回引用与 [{citationId,text}] 材料
+4. 同文件的阅读工具：read_guide读knowledge:readDocumentIndex的AGENTS.md导航，read_document大纲合并knowledge:readDocumentTree的章节摘要；问答前读knowledge:readSiteOverview全站概括
 
 **错误**
 
@@ -1701,7 +1699,7 @@ func RetrieveEvidence(ctx context.Context, op OperationContext, input RetrieveEv
 - 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
 - 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`knowledge:searchKnowledge`、`knowledge:readSections`、`qa.FromContext`、`qa.ServiceReadContext`、`qa.DecodeResponse`、`qa.ReadPublishedDocument`、`qa.ValidateCitations`、`knowledge:readDocumentIndex`、`localization:readTranslation`、`knowledge:readDocumentChunks`、`knowledge:readSiteOverview`、`qa.AcquireQueryEmbedding`
+- 依赖：`qa.FromContext`、`qa.ServiceReadContext`、`qa.DecodeResponse`、`qa.ReadPublishedDocument`、`qa.ValidateCitations`、`knowledge:searchDocuments`、`knowledge:readDocumentIndex`、`knowledge:readSiteOverview`、`knowledge:readDocumentTree`
 
 ## qa.SearchDocuments
 
@@ -2929,55 +2927,6 @@ func ResolveCurrentPageHint(ctx context.Context, op OperationContext, input Reso
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`content:validatePublications`、`content:readPublishedRevision`
 
-## qa.InspectEvidence
-
-- 级别：参考
-- 文件：`modules/qa/internal/answer/inspect.go`
-- 作用：快速检索员有限核查
-
-```go
-func InspectEvidence(ctx context.Context, op OperationContext, input InspectEvidenceInput) (InspectEvidenceResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `InspectEvidenceInput` | 封闭业务输入；逐字段见types $defs/InspectEvidenceInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `InspectEvidenceResult` | 成功结果；逐字段见types $defs/InspectEvidenceResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 读取本turn持久检索轮数/工具预算
-2. 委托knowledge inspectEvidence而非直接调用其拥有的MG task
-3. 校验返回selected IDs仍属于原证据引用
-4. 原子更新轮数/tool计数，超3轮5次使用已收集材料停止。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-
-- 副作用：MG核查费用及可选knowledge工具调用
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`knowledge:inspectEvidence`、`content:validatePublications`
-
 ## qa.RunWorker
 
 - 级别：约束
@@ -3723,7 +3672,7 @@ func ExecuteTurn(ctx context.Context, op OperationContext, turnID, currentDocume
 - 授权：permission：service；rule：本域后台worker以服务身份调用jobs；不接受外部请求触发
 - 并发：同会话同时只执行一轮；所有写入核lease、取消与epoch
 - 幂等：按turnId唯一；已派发调用不重放
-- 依赖：`qa.NormalizeQuestion`、`qa.ResolveTurnContext`、`qa.ResolveCurrentPageHint`、`qa.RetrieveEvidence`、`qa.InspectEvidence`、`qa.BuildAnswerPrompt`、`qa.GenerateAnswer`、`qa.ValidateCitation`、`qa.CompleteTurn`、`qa.CreateCompaction`、`traffic-guard:renewAdmission`、`traffic-guard:queueSessionAdmission`、`jobs:createJob`、`qa.reportAgentAbuse`、`agent:startAgentRun`、`agent:readAgentEvents`、`agent:replyAgentRequest`、`agent:cancelAgentRun`
+- 依赖：`qa.NormalizeQuestion`、`qa.ResolveTurnContext`、`qa.ResolveCurrentPageHint`、`qa.RetrieveEvidence`、`qa.BuildAnswerPrompt`、`qa.GenerateAnswer`、`qa.ValidateCitation`、`qa.CompleteTurn`、`qa.CreateCompaction`、`traffic-guard:renewAdmission`、`traffic-guard:queueSessionAdmission`、`jobs:createJob`、`qa.reportAgentAbuse`、`agent:startAgentRun`、`agent:readAgentEvents`、`agent:replyAgentRequest`、`agent:cancelAgentRun`
 
 ## qa.ListTurnRecords
 
@@ -4009,66 +3958,6 @@ export function QaFloating(props: { open: boolean; onOpenChange: (open: boolean)
 - 并发：单页面实例；切换页面时取消未完成的读取
 - 幂等：写操作带 Idempotency-Key 与版本前提
 - 依赖：无
-
-## qa.AcquireQueryEmbedding
-
-- 级别：参考
-- 文件：`modules/qa/internal/answer/query-embedding.go`
-- 作用：同查询只生成一次嵌入
-
-```go
-func AcquireQueryEmbedding(ctx context.Context, op OperationContext, input AcquireQueryEmbeddingInput) (AcquireQueryEmbeddingResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `AcquireQueryEmbeddingInput` | 封闭业务输入；逐字段见types $defs/AcquireQueryEmbeddingInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `AcquireQueryEmbeddingResult` | 成功结果；逐字段见types $defs/AcquireQueryEmbeddingResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 本turn根queryHash/space singleflight
-2. knowledge createQueryEmbedding产一次向量
-3. 校验queryHash/space/vectorHash/dataEpoch
-4. 同结果供semantic cache和searchKnowledge，cache miss不重新发嵌入。
-5. 业务写入前校验op.dataEpoch等于site-config当前active epoch；维护期间拒绝新业务写入。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-
-**错误**
-
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-- `VALIDATION` / HTTP 400：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `GONE` / HTTP 410：（不可重试）
-- `CONFLICT` / HTTP 409：（不可重试）
-- `STALE_RESULT` / HTTP 409：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `UNSUPPORTED_SCHEMA` / HTTP 422：（不可重试）
-- `BUDGET_EXCEEDED` / HTTP 429：（不可重试）
-- `RATE_LIMITED` / HTTP 429：（不可重试）
-- `CHALLENGE_REQUIRED` / HTTP 429：（不可重试）
-
-- 副作用：MG费用一次与本轮短期向量记录
-- 授权：权限 service；HTTP入口identity:checkAuthorization校验服务/访客/管理员身份，actor.siteId一致且对象owner验证；costClass/rootOperationId仅可信op传递。
-- 并发：本服务资源行锁及expectedVersion/expectedRevision CAS；lease绑定owner与到期时间，30秒租约每10秒续约；只读固定快照；业务写入前校验op.dataEpoch等于site-config当前active epoch；本地屏障非released拒绝新业务写。截止=min(ctx deadline,op.deadline,本函数180000ms)，每一外部调用/批次/提交前检查取消；失败事务回滚。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`knowledge:createQueryEmbedding`、`qa.FromContext`、`qa.DecodeResponse`、`qa.ServiceReadContext`
 
 ## qa.reportAgentAbuse
 

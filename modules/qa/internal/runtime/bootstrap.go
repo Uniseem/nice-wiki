@@ -42,7 +42,6 @@ type Runtime struct {
 	Gateway                platform.GatewayClient
 	Validators             map[string]func(json.RawMessage) error
 	FastProfileID          string
-	EmbeddingProfileID     string
 	BaseLanguage           string
 	AnswerContextTokens    int
 	PreflightContextTokens int
@@ -75,14 +74,14 @@ type runtimeKey struct{}
 func NewRuntime(runtime Runtime) (_ Runtime, caught error) {
 	defer try.Return(&caught)
 	validators := try.Value(apivalidate.NewPayloadValidators([]byte(gen.PayloadValidationSpec),
-		"KnowledgeReadDocumentChunksResult", "LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision",
-		"ContentPublicationChanged", "ContentPublicationWithdrawn", "KnowledgeIndexRetired", "MemoryContextChanged",
+		"LocalizationReadTranslationResult", "QaEquivalenceDecision", "QaCacheReuseDecision",
+		"ContentPublicationChanged", "ContentPublicationWithdrawn", "MemoryContextChanged",
 		"JobsRequestCancelResult", "GuardQueueSessionAdmissionResult", "QaDebugTurn", "QaCompaction",
 		"QaQuestionPlan", "QaPlannerDecision", "GuardReportQuestionSignalsResult", "PublicResolvePublishedLinkResult",
 		"QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations",
 		"GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult",
 		"SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult",
-		"KnowledgeCreateQueryEmbeddingResult", "KnowledgeSearchResult", "KnowledgeReadSectionsResult", "KnowledgeReadDocumentIndexResult",
+		"KnowledgeSearchDocumentsResult", "KnowledgeReadDocumentTreeResult", "KnowledgeReadDocumentIndexResult",
 		"KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult",
 		"CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult",
 		"LocalizationCachedAnswerTranslationResult",
@@ -471,16 +470,6 @@ type MemoryContext struct {
 	VersionHash     string `json:"versionHash"`
 	MappingRevision int    `json:"mappingRevision"`
 	ByteSize        int    `json:"byteSize"`
-}
-
-// QueryEmbedding 只保存knowledge返回的完整空间和原MG调用引用。
-type QueryEmbedding struct {
-	QueryHash    string             `json:"queryHash"`
-	Space        gen.EmbeddingSpace `json:"space"`
-	Vector       []float64          `json:"vector"`
-	VectorHash   string             `json:"vectorHash"`
-	InvocationID string             `json:"invocationId"`
-	DataEpoch    string             `json:"dataEpoch"`
 }
 
 type QuestionPlan struct {

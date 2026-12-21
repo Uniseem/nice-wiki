@@ -206,11 +206,6 @@ func (c *JobsClient) PublishEvent(ctx context.Context, body any, idempotencyKey 
 	return c.client.idempotentJSON(ctx, http.MethodPost, "/v1/events", body, idempotencyKey)
 }
 
-// ReadJob GET /v1/jobs/{jobId}（jobs:readJob）。
-func (c *JobsClient) ReadJob(ctx context.Context, jobId string) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/jobs/"+url.PathEscape(jobId), nil, "")
-}
-
 // StartJob POST /v1/jobs/{jobId}:start（jobs:startJob）。
 func (c *JobsClient) StartJob(ctx context.Context, jobId string, body any, idempotencyKey string) (json.RawMessage, error) {
 	return c.client.idempotentJSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+":start", body, idempotencyKey)
@@ -229,24 +224,14 @@ func NewKnowledgeClient(baseURL, issuer string, key platform.SigningKey) *Knowle
 	return &KnowledgeClient{New("knowledge", baseURL, issuer, key)}
 }
 
-// CreateQueryEmbedding POST /v1/query-embeddings（knowledge:createQueryEmbedding）。
-func (c *KnowledgeClient) CreateQueryEmbedding(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/query-embeddings", body, "")
-}
-
-// InspectEvidence POST /v1/evidence:inspect（knowledge:inspectEvidence）。
-func (c *KnowledgeClient) InspectEvidence(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/evidence:inspect", body, "")
-}
-
-// ReadDocumentChunks POST /v1/document-chunks:read（knowledge:readDocumentChunks）。
-func (c *KnowledgeClient) ReadDocumentChunks(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/document-chunks:read", body, "")
-}
-
 // ReadDocumentIndex POST /v1/document-index:read（knowledge:readDocumentIndex）。
 func (c *KnowledgeClient) ReadDocumentIndex(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodPost, "/v1/document-index:read", body, "")
+}
+
+// ReadDocumentTree POST /v1/document-tree:read（knowledge:readDocumentTree）。
+func (c *KnowledgeClient) ReadDocumentTree(ctx context.Context, body any) (json.RawMessage, error) {
+	return c.client.JSON(ctx, http.MethodPost, "/v1/document-tree:read", body, "")
 }
 
 // ReadJobRecovery POST /v1/jobs/{jobId}/recovery（knowledge:readJobRecovery）。
@@ -254,19 +239,14 @@ func (c *KnowledgeClient) ReadJobRecovery(ctx context.Context, jobId string, bod
 	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+"/recovery", body, "")
 }
 
-// ReadSections POST /v1/sections:read（knowledge:readSections）。
-func (c *KnowledgeClient) ReadSections(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/sections:read", body, "")
-}
-
 // ReadSiteOverview POST /v1/site-overview:read（knowledge:readSiteOverview）。
 func (c *KnowledgeClient) ReadSiteOverview(ctx context.Context, body any) (json.RawMessage, error) {
 	return c.client.JSON(ctx, http.MethodPost, "/v1/site-overview:read", body, "")
 }
 
-// SearchKnowledge POST /v1/retrievals（knowledge:searchKnowledge）。
-func (c *KnowledgeClient) SearchKnowledge(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/retrievals", body, "")
+// SearchDocuments POST /v1/searches（knowledge:searchDocuments）。
+func (c *KnowledgeClient) SearchDocuments(ctx context.Context, body any) (json.RawMessage, error) {
+	return c.client.JSON(ctx, http.MethodPost, "/v1/searches", body, "")
 }
 
 // LocalizationClient 调用localization服务（自动附服务断言）。
@@ -385,22 +365,10 @@ func (c *ModelGatewayClient) ReadInference(ctx context.Context, invocationId str
 	return c.client.JSON(ctx, http.MethodGet, "/v1/inferences/"+url.PathEscape(invocationId), nil, "")
 }
 
-// ReadModels GET /v1/models（model-gateway:readModels）。
-func (c *ModelGatewayClient) ReadModels(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	query := Query(queries)
-	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/models", query), nil, "")
-}
-
 // ReadProfiles GET /v1/profiles（model-gateway:readProfiles）。
 func (c *ModelGatewayClient) ReadProfiles(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
 	query := Query(queries)
 	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/profiles", query), nil, "")
-}
-
-// ReadTaskAssignments GET /v1/task-assignments（model-gateway:readTaskAssignments）。
-func (c *ModelGatewayClient) ReadTaskAssignments(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
-	query := Query(queries)
-	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/task-assignments", query), nil, "")
 }
 
 // ReadTaskAvailability POST /v1/task-availability:read（model-gateway:readTaskAvailability）。
@@ -427,11 +395,6 @@ func (c *ModelGatewayClient) ResumeInference(ctx context.Context, invocationId s
 		query.Set("limit", "20")
 	}
 	return c.client.ModelEvents(ctx, http.MethodGet, WithQuery("/v1/inferences/"+url.PathEscape(invocationId)+"/events", query), lastEventId)
-}
-
-// TokenizeText POST /v1/tokenizations（model-gateway:tokenizeText）。
-func (c *ModelGatewayClient) TokenizeText(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/tokenizations", body, "")
 }
 
 // PublicSiteClient 调用public-site服务（自动附服务断言）。
