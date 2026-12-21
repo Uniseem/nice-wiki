@@ -294,6 +294,9 @@ func refresh(ctx context.Context, op platform.OperationContext, count int) (_ st
 			platform.NewIdentifier(), op.Actor.SiteID, op.DataEpoch, question, item.Source, hrefs[item.Source], 100+added, platform.Now())
 		added++
 	}
+	for _, item := range statements {
+		try.Map(platform.Exec(tx.Context, tx.Tx, item.query, item.args...), qaruntime.StorageError)
+	}
 	try.Check(tx.Commit())
 	return "生成了 " + strconv.Itoa(added) + " 个问题", nil
 }
