@@ -134,10 +134,8 @@ func PutProfile(ctx context.Context, op platform.OperationContext, input PutProf
 	try.Map(err, availabilityReadError)
 	try.RejectIf(affected != 1, platform.CodeVersionMismatch, false, "档位版本已变化")
 	taskIDs := make([]string, 0)
-	fastChanged := previousTier == "fast" || input.Profile.Tier == "fast"
 	for taskID, task := range gen.AITaskCatalog {
-		if task.DefaultTier == previousTier || task.DefaultTier == string(input.Profile.Tier) ||
-			(fastChanged && (task.DefaultTier == "vision" || task.DefaultTier == "rerank")) {
+		if task.DefaultTier == previousTier || task.DefaultTier == string(input.Profile.Tier) {
 			taskIDs = append(taskIDs, taskID)
 		}
 	}
@@ -193,17 +191,6 @@ func ResolveProfile(ctx context.Context, op platform.OperationContext, snapshot 
 	result.RequiredCapabilities = append([]string{}, task.RequiredCapabilities...)
 	if found {
 		result.OrderedModelIds = applyTaskOverride(profile.OrderedModelIds, result.Assignment.OverrideModelId)
-	}
-	if (!found || len(result.OrderedModelIds) == 0) && (task.DefaultTier == "vision" || task.DefaultTier == "rerank") {
-		profile, found, err = readRouteProfile(ctx, snapshot, op.CostClass, "fast")
-		try.Check(err)
-		if found {
-			result.Fallback = true
-			result.OrderedModelIds = applyTaskOverride(profile.OrderedModelIds, result.Assignment.OverrideModelId)
-			if task.DefaultTier == "rerank" && result.Assignment.OverrideModelId == nil {
-				result.RequiredCapabilities = append([]string{}, gen.AITierCapabilities["fast"]...)
-			}
-		}
 	}
 	try.RejectIf(!found, platform.CodeNotFound, false, "任务所需档位尚未配置")
 	result.Profile = profile

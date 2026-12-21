@@ -8,7 +8,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sort"
 
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/apivalidate"
@@ -26,12 +25,7 @@ type PrivateStore = gatewayruntime.Store
 type TaskAssignment = gen.TaskAssignment
 type PutTaskAssignmentInput = gen.PutTaskAssignmentInput
 type PutTaskAssignmentResult = gen.PutTaskAssignmentResult
-type ReadTaskAssignmentsResult = gen.ReadTaskAssignmentsResult
 type TaskAssignmentAuthorizer func(context.Context, platform.OperationContext, string, string) error
-
-type ReadTaskAssignmentsInput struct {
-	TaskId *string `json:"taskId,omitempty"`
-}
 
 const taskAssignmentFunctionID = "model-gateway.PutTaskAssignment"
 
@@ -153,54 +147,6 @@ func validateTaskOverride(ctx context.Context, snapshot *availabilitySnapshot, m
 	return nil
 }
 
-// ReadTaskAssignments 按任务owner过滤本域真实赋值，不把默认目录当已保存配置。
-func ReadTaskAssignments(ctx context.Context, op platform.OperationContext, input ReadTaskAssignmentsInput) (_ ReadTaskAssignmentsResult, caught error) {
-	defer try.Return(&caught)
-	admin := op.CallerService == "portal" && op.Actor.Kind == "admin" && slices.Contains(op.Actor.Grants, "superadmin")
-	allowed := admin
-	if op.Actor.Kind == "service" {
-		for _, task := range gen.AITaskCatalog {
-			allowed = allowed || task.Owner == op.CallerService
-		}
-	}
-	try.RejectIf(!allowed, platform.CodeForbidden, false, "调用主体不能读取任务模型分配")
-	if input.TaskId != nil {
-		task, ok := gen.AITaskCatalog[*input.TaskId]
-		try.RejectIf(!ok, platform.CodeValidation, false, "任务未在目录登记")
-		try.RejectIf(!admin && task.Owner != op.CallerService, platform.CodeForbidden, false, "任务不属于调用服务")
-	}
-	store := gatewayruntime.CurrentStore()
-	try.RejectIf(store == nil, platform.CodeDependencyUnavailable, true, "模型配置存储尚未装配")
-	snapshot := try.Value(beginAvailabilitySnapshot(ctx, op, store))
-	defer snapshot.tx.Rollback()
-	taskIDs := make([]string, 0, len(gen.AITaskCatalog))
-	for taskID, task := range gen.AITaskCatalog {
-		if (input.TaskId == nil || *input.TaskId == taskID) && (admin || task.Owner == op.CallerService) {
-			taskIDs = append(taskIDs, taskID)
-		}
-	}
-	sort.Strings(taskIDs)
-	result := ReadTaskAssignmentsResult{Assignments: make([]TaskAssignment, 0, len(taskIDs))}
-	for _, taskID := range taskIDs {
-		var assignment TaskAssignment
-		var override sql.NullString
-		var epoch string
-		err := snapshot.tx.QueryRowContext(ctx, `SELECT task_id, tier, override_model_id, version, data_epoch
-			FROM task_assignments WHERE task_id = ?`, taskID).Scan(&assignment.TaskId, &assignment.Tier, &override, &assignment.Version, &epoch)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		try.Map(err, availabilityReadError)
-		try.RejectIf(epoch != op.DataEpoch, platform.CodeVersionMismatch, false, "任务模型分配代次已变化")
-		try.RejectIf(string(assignment.Tier) != gen.AITaskCatalog[taskID].DefaultTier || assignment.Version < 1 || assignment.Version > 9007199254740991 || (override.Valid && !platform.ValidIdentifier(override.String)), platform.CodeIntegrityError, false, "任务模型分配损坏")
-		if override.Valid {
-			assignment.OverrideModelId = &override.String
-		}
-		result.Assignments = append(result.Assignments, assignment)
-	}
-	return result, nil
-}
-
 // ReadTaskAvailability 对一次请求使用同一当前代次快照，不探测或调用模型。
 func ReadTaskAvailability(ctx context.Context, op platform.OperationContext, input ReadTaskAvailabilityInput) (_ ReadTaskAvailabilityResult, caught error) {
 	defer try.Return(&caught)
@@ -251,7 +197,7 @@ func readAvailabilityTask(ctx context.Context, snapshot *availabilitySnapshot, t
 	try.Map(err, availabilityReadError)
 	try.RejectIf(epoch != snapshot.epoch, platform.CodeVersionMismatch, false, "任务分配代次已变化")
 	switch tier {
-	case "fast", "accurate", "vision", "embedding", "rerank", "decision":
+	case "fast", "accurate":
 	default:
 		return TaskAvailability{}, platform.NewError(platform.CodeIntegrityError, false, "任务分配档位损坏")
 	}
@@ -311,22 +257,6 @@ func NewTaskAvailabilityHandlers(authorize TaskAssignmentAuthorizer) map[string]
 	return map[string]http.Handler{
 		"putTaskAssignment": gatewayruntime.CatalogWrite(http.StatusOK, PutTaskAssignment, "taskId", "任务分配", "任务分配输入不可读",
 			func(in *PutTaskAssignmentInput) (string, string) { return in.Assignment.TaskId, in.IdempotencyKey }),
-		"readTaskAssignments": gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
-			if op.Actor.Kind == "admin" {
-				if authorize == nil {
-					return nil, platform.NewError(platform.CodeDependencyUnavailable, false, "任务配置当前授权尚未装配")
-				}
-				if err := authorize(r.Context(), op, "superadmin", "model-gateway:readTaskAssignments"); err != nil {
-					return nil, err
-				}
-			}
-			var input ReadTaskAssignmentsInput
-			if q := r.URL.Query(); q.Has("taskId") {
-				id := q.Get("taskId")
-				input.TaskId = &id
-			}
-			return ReadTaskAssignments(r.Context(), op, input)
-		}),
 		"readTaskAvailability": gatewayruntime.CatalogHandler(http.StatusOK, apivalidate.Body(ReadTaskAvailability, "任务配置读取输入不可读", nil)),
 	}
 }

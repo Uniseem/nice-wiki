@@ -12,9 +12,7 @@ import (
 
 const (
 	AvailableModelCapabilitiesChat      AvailableModelCapabilities = "chat"
-	AvailableModelCapabilitiesEmbedding AvailableModelCapabilities = "embedding"
 	AvailableModelCapabilitiesReasoning AvailableModelCapabilities = "reasoning"
-	AvailableModelCapabilitiesRerank    AvailableModelCapabilities = "rerank"
 	AvailableModelCapabilitiesVision    AvailableModelCapabilities = "vision"
 )
 const (
@@ -43,14 +41,6 @@ const (
 	Available     TaskAvailabilityReason = "available"
 	NotConfigured TaskAvailabilityReason = "not_configured"
 	Unavailable   TaskAvailabilityReason = "unavailable"
-)
-const (
-	Chat        ReadModelsParamsCapability = "chat"
-	Decision    ReadModelsParamsCapability = "decision"
-	Embedding   ReadModelsParamsCapability = "embedding"
-	Rerank      ReadModelsParamsCapability = "rerank"
-	Translation ReadModelsParamsCapability = "translation"
-	Vision      ReadModelsParamsCapability = "vision"
 )
 
 type AdmissionPermit struct {
@@ -380,9 +370,6 @@ type ReadProfilesResult struct {
 type ReadProviderCatalogResult struct {
 	Providers []CatalogProvider `json:"providers"`
 }
-type ReadTaskAssignmentsResult struct {
-	Assignments []TaskAssignment `json:"assignments"`
-}
 type ReadTaskAvailabilityInput struct {
 	TaskIds []ReadTaskAvailabilityInputTaskIds `json:"taskIds"`
 }
@@ -430,7 +417,6 @@ type CommonSchemaGatewayToolCall struct {
 	Name      string  `json:"name"`
 	Signature *string `json:"signature,omitempty"`
 }
-type ReadModelsParamsCapability string
 
 func (t GatewayPart) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()

@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 210 个函数：约束 35 个，参考 175 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 205 个函数：约束 32 个，参考 173 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -3752,58 +3752,6 @@ func PublishOutbox(ctx context.Context, op OperationContext, input PublishOutbox
 - 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
 - 依赖：`model-gateway.RelayOutbox`
 
-## model-gateway.ReadModels
-
-- 级别：约束
-- 文件：`modules/model-gateway/internal/admin/read.go`
-- 作用：读取模型能力声明
-
-```go
-func ReadModels(ctx context.Context, op OperationContext, input ReadModelsInput) (ReadModelsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReadModelsInput` | 封闭业务输入；逐字段见types $defs/ReadModelsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReadModelsResult` | 成功结果；逐字段见types $defs/ReadModelsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 根目录owner纯服务或portal当前model.manage管理员，一次严格当前epoch快照读模型，停用模型仍显示
-2. 能力可选过滤，按modelId排序，超过256失败不截断；损坏/异代失败关闭，不探测或读秘密
-3. 每条embedding模型配置完整才附可选embeddingSpace五字段；只用MG原有有序JSON算法权威生产，不让消费者跨域复制hash
-4. ModelWithSpace同一生产助手附modelSnapshotHash，供缓存筛选，不要求外域复制算法。
-
-**错误**
-
-- `FORBIDDEN`：调用主体或当前权限不足（不可重试）
-- `VERSION_MISMATCH`：本地水位、配置版本/代次或预授权条件变化（不可重试）
-- `NOT_FOUND`：费用策略尚未配置（不可重试）
-- `CONFLICT`：幂等键绑定不同输入或代次（不可重试）
-- `INTEGRITY_ERROR`：持久元数据或原回执损坏（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：存储、代次或即时授权不可用（可重试）
-- `BUDGET_EXCEEDED`：结果超过响应上限，不截断伪装完整结果（不可重试）
-- `CANCELLED`：IO取消（不可重试）
-- `DEADLINE_EXCEEDED`：IO到截止（不可重试）
-- `INTERNAL`：规范JSON编码失败（不可重试）
-
-- 副作用：无
-- 授权：permission：service；rule：根任务目录owner纯服务，或portal当前model.manage管理员。
-- 并发：严格当前epoch快照；必要权限RPC前结束预读事务，短写事务重核回执/屏障/CAS。
-- 幂等：有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。
-- 依赖：`model-gateway.ModelEmbeddingSpace`、`model-gateway.ModelSnapshotHash`、`model-gateway.beginAdminSnapshot`、`model-gateway.readCatalogModels`、`model-gateway.requireCatalogReader`
-- 其他依赖说明：本域私有目录配置/策略/屏障/原回执/审计表，根唯一AI任务目录生成表
-
 ## model-gateway.ReadProfiles
 
 - 级别：约束
@@ -4547,7 +4495,7 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler
 - 授权：permission：service；rule：仅本域已授权调用链
 - 并发：共用上层快照；纯函数无IO；权限RPC不持SQL事务。
 - 幂等：读取或映射无独立副作用。
-- 依赖：`model-gateway.ReadModels`、`model-gateway.ReadProfiles`、`model-gateway.ReadAdminCatalog`、`model-gateway.ReadFeeBudgetPolicy`、`model-gateway.PutFeeBudgetPolicy`、`model-gateway.CreateConnectionProbe`
+- 依赖：`model-gateway.ReadProfiles`、`model-gateway.ReadAdminCatalog`、`model-gateway.ReadFeeBudgetPolicy`、`model-gateway.PutFeeBudgetPolicy`、`model-gateway.CreateConnectionProbe`
 
 ## model-gateway.PutTaskAssignment
 
@@ -4605,59 +4553,6 @@ func PutTaskAssignment(ctx context.Context, op OperationContext, input PutTaskAs
 - 依赖：`model-gateway.CurrentStore`、`model-gateway.beginAvailabilitySnapshot`、`model-gateway.readTaskAssignmentReceipt`、`model-gateway.validateTaskOverride`、`platform.EnqueueEvent`、`model-gateway.availabilityReadError`
 - 其他依赖说明：根AI任务目录生成表AITaskCatalog；本域runtime_meta/barriers/task_assignments/models/operation_receipts/nw_outbox
 
-## model-gateway.ReadTaskAssignments
-
-- 级别：约束
-- 文件：`modules/model-gateway/internal/catalog/task.go`
-- 作用：读取任务模型映射
-
-```go
-func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTaskAssignmentsInput) (ReadTaskAssignmentsResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `ReadTaskAssignmentsInput` | 封闭业务输入；逐字段见types $defs/ReadTaskAssignmentsInput | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `ReadTaskAssignmentsResult` | 成功结果；逐字段见types $defs/ReadTaskAssignmentsResult | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 只接受根AI目录owner范围内纯服务actor；按callerService与生成目录owner过滤，portal管理读取另要求admin+superadmin；其他调用方拒绝
-2. 显式taskId必须在根目录且属于调用方owner，否则分别VALIDATION/FORBIDDEN；不因不存在赋值而放宽服务范围
-3. beginAvailabilitySnapshot取得同一严格当前epoch快照；读取本域task_assignments按taskId排序，不合成默认已配置记录，未配置返回非null空数组
-4. 持久行校验根taskId、目录defaultTier、正版本与覆盖引用；损坏INTEGRITY_ERROR，所读行异代VERSION_MISMATCH；不读取其他owner的持久值
-5. 输出固定version及已存可选覆盖字段；不读密钥、费用、供应方或执行模型，不创建任务或回执
-
-**错误**
-
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-- `VALIDATION`：指定任务未登记（不可重试）
-- `VERSION_MISMATCH`：本地或任务行代次不匹配（不可重试）
-- `INTEGRITY_ERROR`：持久任务配置损坏（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：当前权威快照未知（可重试）
-
-- 副作用：无
-- 授权：permission：service；rule：纯服务仅callerService=任务owner的范围；portal admin+superadmin可读全部；跨owner显式单项FORBIDDEN。
-- 并发：一次短SQL快照；按owner过滤后投影，不以未知或异代数据返回空结果。
-- 幂等：纯读取当前配置，无写入或费用副作用。
-- 依赖：`model-gateway.CurrentStore`、`model-gateway.beginAvailabilitySnapshot`、`model-gateway.availabilityReadError`
-- 其他依赖说明：根AI任务目录生成表AITaskCatalog；本域runtime_meta/task_assignments只读SQL快照
-
 ## model-gateway.ReadTaskAvailability
 
 - 级别：约束
@@ -4685,7 +4580,7 @@ func ReadTaskAvailability(ctx context.Context, op OperationContext, input ReadTa
 
 **步骤**
 
-1. 接受已验证的 QA 服务，允许读取 qa.preflight、qa.inspect、qa.translate-question 和 qa.answer 的配置状态
+1. 接受已验证的 QA 服务，允许读取 qa.translate-question 和 qa.answer 的配置状态
 2. 通过已安装privateStore开始一次只读SQL快照；runtime_meta代次空或缺失为DEPENDENCY_UNAVAILABLE，异代为VERSION_MISMATCH，不沿用允许空水位的通用CheckDataEpoch
 3. 按请求顺序逐项读同代task_assignments及cost_class=qa、tier匹配的唯一profiles；缺任务分配或QA档位才返回not_configured，不从根默认值猜已配置
 4. 有overrideModelId时替换orderedModelIds首项，保留第二项起备用顺序并去重；原列表空时覆盖模型为唯一候选，不把被替换主模型加回备用；公开配置最多256项，完整配置先作本地eligible过滤，不先截断为16项
@@ -4922,7 +4817,7 @@ func NewTaskAvailabilityHandlers(authorize TaskAssignmentAuthorizer) map[string]
 - 授权：permission：service；rule：交公共完整HTTP边界；具体函数分别校验QA、owner服务或superadmin范围。
 - 并发：每请求独立事务；不构造部分可运行服务。
 - 幂等：HTTP仅绑定；写入由真实函数持久回执与CAS保证。
-- 依赖：`model-gateway.ReadTaskAvailability`、`model-gateway.PutTaskAssignment`、`model-gateway.ReadTaskAssignments`、`identity:checkAuthorization`
+- 依赖：`model-gateway.ReadTaskAvailability`、`model-gateway.PutTaskAssignment`、`identity:checkAuthorization`
 
 ## model-gateway.readTaskAssignmentReceipt
 
@@ -5881,7 +5776,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (*tran
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`model-gateway.LoadRuntime`、`model-gateway.RecoverLeases`、`model-gateway.PublishOutbox`、`platform.ReadRuntime`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`model-gateway.OpenDatabase`、`model-gateway.InstallStore`、`model-gateway.Store.Close`、`model-gateway.NewTaskAvailabilityHandlers`、`platform.NewServiceHandler`、`platform.NewIdentityAuthorizer`、`identity:checkAuthorization`、`model-gateway.NewProfileHandlers`、`model-gateway.NewCredentialHandlers`、`model-gateway.NewAdminHandlers`、`model-gateway.NewCatalogHandlers`、`model-gateway.NewExecutionHandlers`、`platform.NewTaskGroup`、`platform.TaskGroup.Run`、`model-gateway.InstallExecutionOptions`、`model-gateway.NewTokenizerHandlers`、`platform.LoadServiceIdentity`、`model-gateway.ensureDataLayout`、`model-gateway.validateConfig`、`model-gateway.NewCatalogRefreshHandlers`、`model-gateway.ReadInitializationState`、`model-gateway.RefreshModelCatalog`、`model-gateway.Application.ConfigureBusiness`、`model-gateway.Application.BackgroundTasks`、`site-config:readSiteConfig`、`model-gateway.ReadGatewaySiteID`、`model-gateway.Store.SetDataEpoch`、`model-gateway.NewRouteHandlers`
+- 依赖：`model-gateway.LoadRuntime`、`model-gateway.RecoverLeases`、`model-gateway.PublishOutbox`、`platform.ReadRuntime`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`model-gateway.OpenDatabase`、`model-gateway.InstallStore`、`model-gateway.Store.Close`、`model-gateway.NewTaskAvailabilityHandlers`、`platform.NewServiceHandler`、`platform.NewIdentityAuthorizer`、`identity:checkAuthorization`、`model-gateway.NewProfileHandlers`、`model-gateway.NewCredentialHandlers`、`model-gateway.NewAdminHandlers`、`model-gateway.NewCatalogHandlers`、`model-gateway.NewExecutionHandlers`、`platform.NewTaskGroup`、`platform.TaskGroup.Run`、`model-gateway.InstallExecutionOptions`、`platform.LoadServiceIdentity`、`model-gateway.ensureDataLayout`、`model-gateway.validateConfig`、`model-gateway.NewCatalogRefreshHandlers`、`model-gateway.ReadInitializationState`、`model-gateway.RefreshModelCatalog`、`model-gateway.Application.ConfigureBusiness`、`model-gateway.Application.BackgroundTasks`、`site-config:readSiteConfig`、`model-gateway.ReadGatewaySiteID`、`model-gateway.Store.SetDataEpoch`、`model-gateway.NewRouteHandlers`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## model-gateway.validateConfig
@@ -7571,131 +7466,6 @@ func OpenAttemptHeaders(ctx context.Context, op OperationContext, attemptID stri
 - 并发：同一只读快照；签名/验签IO在SQL外，纯计算不轮询ctx。
 - 幂等：只读真实状态与固定原价目，无费用写入。
 - 依赖：`model-gateway.BeginExecution`、`model-gateway.ReadAttemptRecord`、`model-gateway.ReadInvocationRecord`、`model-gateway.CurrentStore`、`model-gateway.loadCredentialMasterKey`、`model-gateway.SecretHeaderName`、`model-gateway.IsRestoredEpoch`
-
-## model-gateway.TokenizeText
-
-- 级别：约束
-- 文件：`modules/model-gateway/internal/tokens/tokenize.go`
-- 作用：校验本函数知识纯服务权限和4MiB字节预算；字符数由生成入口校验。
-
-```go
-func TokenizeText(ctx context.Context, op OperationContext, input TokenizeTextInput) (TokenizeTextResult, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `input` | `TokenizeTextInput` | 封闭分词输入 | required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `result` | `TokenizeTextResult` | 原文真实BPE偏移和固定空间身份 | 仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。 |
-| `err` | `error` | nil表示成功；非nil映射公共Problem与本函数错误集合 | 只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。 |
-
-**步骤**
-
-1. 校验本函数知识纯服务权限和4MiB字节预算；字符数由生成入口校验。
-2. ReadTokenizerModel读取已启用同代嵌入模型，ModelEmbeddingSpace保持原五字段身份算法。
-3. 仅支持不可变preprocessorVersion精确none;tiktoken-go@v0.7.0;cl100k_base或o200k_base；不进行隐式正规化、猜模型编码或fallback。
-4. 使用已批准固定MIT依赖本地Encode，逐片验证覆盖原文并给出真实字节结束偏移；计算原文SHA256，无记录正文、供应方或费用IO。
-
-**错误**
-
-- `VALIDATION` / HTTP 400：（不可重试）
-- `UNAUTHENTICATED` / HTTP 401：（不可重试）
-- `FORBIDDEN` / HTTP 403：（不可重试）
-- `LOCKED` / HTTP 409：（不可重试）
-- `CANCELLED` / HTTP 409：（不可重试）
-- `DEADLINE_EXCEEDED` / HTTP 504：（不可重试）
-- `INTERNAL` / HTTP 500：（不可重试）
-- `NOT_FOUND` / HTTP 404：（不可重试）
-- `VERSION_MISMATCH` / HTTP 409：（不可重试）
-- `INTEGRITY_ERROR` / HTTP 422：（不可重试）
-- `DEPENDENCY_UNAVAILABLE` / HTTP 503：（不可重试）
-
-- 副作用：无
-- 授权：permission：service；rule：仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。
-- 并发：纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。
-- 幂等：相同模型不可变声明与相同输入返回相同BPE字节偏移。
-- 依赖：`model-gateway.ReadTokenizerModel`、`model-gateway.ModelEmbeddingSpace`
-
-## model-gateway.NewTokenizerHandlers
-
-- 级别：参考
-- 文件：`modules/model-gateway/internal/tokens/tokenize.go`
-- 作用：绑定tokenizeText真实HTTP映射；可信边界严格校验，统一Problem、no-store，不记录正文。
-
-```go
-func NewTokenizerHandlers() map[string]http.Handler
-```
-
-**输入**
-
-无
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `handlers` | `TokenHandlers` | 真实文本预算HTTP映射 | 失败时结果不可用，不含秘密或正文 |
-
-**步骤**
-
-1. 绑定tokenizeText真实HTTP映射；可信边界严格校验，统一Problem、no-store，不记录正文。
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：permission：service；rule：仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。
-- 并发：纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。
-- 幂等：相同模型不可变声明与相同输入返回相同BPE字节偏移。
-- 依赖：`model-gateway.TokenizeText`
-
-## model-gateway.ReadTokenizerModel
-
-- 级别：参考
-- 文件：`modules/model-gateway/internal/catalog/tokenizer.go`
-- 作用：一次只读SQL取得已启用模型身份与实际runtime_meta代次，拒绝非同代或非嵌入模型。
-
-```go
-func ReadTokenizerModel(ctx context.Context, op OperationContext, modelID string) (Model, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `ctx` | `context.Context` | Go取消与截止控制 | 不可nil；与op.deadline取最早截止。 |
-| `op` | `OperationContext` | 可信执行元数据 | 公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。 |
-| `modelID` | `Identifier` | 固定模型ID | 入口已验证标识符 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `model` | `Model` | 同代模型不可变身份 | 非嵌入或停用拒绝 |
-| `err` | `error` | 公共错误 | 失败结果不可用 |
-
-**步骤**
-
-1. 一次只读SQL取得已启用模型身份与实际runtime_meta代次，拒绝非同代或非嵌入模型。
-
-**错误**
-
-- 无
-
-- 副作用：无
-- 授权：permission：service；rule：仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。
-- 并发：纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。
-- 幂等：相同模型不可变声明与相同输入返回相同BPE字节偏移。
-- 依赖：`model-gateway.CurrentStore`
 
 ## model-gateway.InvocationSafeToRetry
 

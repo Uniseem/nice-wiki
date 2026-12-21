@@ -14,46 +14,14 @@ import (
 	"nice-wiki/libs/platform/apivalidate"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/model-gateway/internal/billing"
-	"nice-wiki/modules/model-gateway/internal/catalog"
 	"nice-wiki/modules/model-gateway/internal/gen"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 )
 
-type ReadModelsInput struct {
-	Capability *string `json:"capability,omitempty"`
-}
-type ModelWithSpace struct {
-	gen.Model
-	ModelSnapshotHash *string                 `json:"modelSnapshotHash,omitempty"`
-	EmbeddingSpace    *catalog.EmbeddingSpace `json:"embeddingSpace,omitempty"`
-}
-type ReadModelsResult struct {
-	Models []ModelWithSpace `json:"models"`
-}
 type ReadProfilesInput struct {
 	ProfileId *string `json:"profileId,omitempty"`
 }
 type ReadProfilesResult = gen.ReadProfilesResult
-
-// ReadModels 返回真实模型声明，停用模型仍保留enabled=false；读取不探测供应方。
-func ReadModels(ctx context.Context, op platform.OperationContext, input ReadModelsInput) (_ ReadModelsResult, caught error) {
-	defer try.Return(&caught)
-	try.Check(requireCatalogReader(ctx, op))
-	tx := try.Value(beginAdminSnapshot(ctx, op))
-	defer tx.Rollback()
-	models := try.Value(readCatalogModels(ctx, op, tx, input.Capability, 256))
-	result := ReadModelsResult{Models: make([]ModelWithSpace, 0, len(models))}
-	for _, model := range models {
-		hash := try.Value(gatewayruntime.ModelSnapshotHash(model))
-		view := ModelWithSpace{Model: model, ModelSnapshotHash: &hash}
-		if slices.Contains(model.Capabilities, "embedding") {
-			space := try.Value(catalog.ModelEmbeddingSpace(model))
-			view.EmbeddingSpace = &space
-		}
-		result.Models = append(result.Models, view)
-	}
-	return result, nil
-}
 
 // ReadProfiles 对纯服务只返回可信费用类别；后台管理读取通过即时model.manage授权。
 func ReadProfiles(ctx context.Context, op platform.OperationContext, input ReadProfilesInput) (_ ReadProfilesResult, caught error) {
@@ -321,7 +289,7 @@ func readFeePolicy(ctx context.Context, op platform.OperationContext, tx *sql.Tx
 func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 	read := func(operationID string, run apivalidate.Operation) http.Handler {
 		return gatewayruntime.CatalogHandler(http.StatusOK, func(r *http.Request, op platform.OperationContext) (any, error) {
-			if (operationID == "readModels" || operationID == "readProfiles") && op.Actor.Kind == "admin" {
+			if operationID == "readProfiles" && op.Actor.Kind == "admin" {
 				if authorize == nil {
 					return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "模型配置当前授权尚未装配")
 				}
@@ -333,7 +301,6 @@ func NewAdminHandlers(authorize AdminAuthorizer) map[string]http.Handler {
 		})
 	}
 	return map[string]http.Handler{
-		"readModels":          read("readModels", apivalidate.Input(ReadModels)),
 		"readProfiles":        read("readProfiles", apivalidate.Input(ReadProfiles)),
 		"readAdminCatalog":    read("readAdminCatalog", apivalidate.Input(ReadAdminCatalog)),
 		"readFeeBudgetPolicy": read("readFeeBudgetPolicy", apivalidate.Input(ReadFeeBudgetPolicy)),

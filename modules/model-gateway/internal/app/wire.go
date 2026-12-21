@@ -19,7 +19,6 @@ import (
 	"nice-wiki/modules/model-gateway/internal/routing"
 	gatewayruntime "nice-wiki/modules/model-gateway/internal/runtime"
 	"nice-wiki/modules/model-gateway/internal/security"
-	"nice-wiki/modules/model-gateway/internal/tokens"
 	"nice-wiki/modules/model-gateway/internal/transport"
 )
 
@@ -87,9 +86,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 	for operationID, handler := range invocation.NewExecutionHandlers() {
 		handlers[operationID] = handler
 	}
-	for operationID, handler := range tokens.NewTokenizerHandlers() {
-		handlers[operationID] = handler
-	}
 	for operationID, handler := range catalog.NewCatalogRefreshHandlers() {
 		handlers[operationID] = handler
 	}
@@ -114,8 +110,8 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		Runtime:         lifecycle.CachedRuntime(runtimeAuthority),
 		OpenedDataEpoch: runtimeView.DataEpoch,
 		Authorize:       authorize,
-		ServiceActorCallers: map[string][]string{"resolveTaskRoute": assignmentCallers[1:], "tokenizeText": {"knowledge"}, "lookupInference": assignmentCallers[1:],
-			"createInference": assignmentCallers[1:], "cancelInference": assignmentCallers[1:], "readModels": assignmentCallers[1:], "readProfiles": assignmentCallers[1:], "readInference": assignmentCallers[1:], "resumeInference": assignmentCallers[1:]},
+		ServiceActorCallers: map[string][]string{"resolveTaskRoute": assignmentCallers[1:], "lookupInference": assignmentCallers[1:],
+			"createInference": assignmentCallers[1:], "cancelInference": assignmentCallers[1:], "readProfiles": assignmentCallers[1:], "readInference": assignmentCallers[1:], "resumeInference": assignmentCallers[1:]},
 		AllowedCallers: map[string][]string{
 			"resolveTaskRoute":             assignmentCallers[1:],
 			"lookupInference":              assignmentCallers[1:],
@@ -124,7 +120,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"createInference":              assignmentCallers[1:],
 			"cancelInference":              assignmentCallers[1:],
 			"readTaskAvailability":         {"qa"},
-			"tokenizeText":                 {"knowledge"},
 			"putTaskAssignment":            {"portal"},
 			"putProfile":                   {"portal"},
 			"putProvider":                  {"portal"},
@@ -135,8 +130,6 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"setProviderCredentialEnabled": {"portal"},
 			"readConnectionProbe":          {"portal"},
 			"rotateCredential":             {"portal"},
-			"readTaskAssignments":          assignmentCallers,
-			"readModels":                   assignmentCallers,
 			"readProfiles":                 assignmentCallers,
 			"readAdminCatalog":             {"portal"},
 			"readProviderCatalog":          {"portal"},

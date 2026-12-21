@@ -2068,7 +2068,7 @@ export interface components {
              * @description 五档
              * @enum {string}
              */
-            tier: "fast" | "accurate" | "vision" | "embedding" | "rerank" | "decision";
+            tier: "fast" | "accurate";
             /** @description 第一为主其余有序备用 */
             orderedModelIds: components["schemas"]["Identifier"][];
             /** @description 本请求最大费用，0表示不限；不能释放或覆盖旧unknown held */
@@ -2086,7 +2086,7 @@ export interface components {
              * @description 根唯一AI任务目录登记的默认档位；不能用输入改写目录
              * @enum {string}
              */
-            tier: "fast" | "accurate" | "vision" | "embedding" | "rerank" | "decision";
+            tier: "fast" | "accurate";
             /** @description 单任务覆盖模型 */
             overrideModelId?: components["schemas"]["Identifier"];
             /** @description CAS版本 */

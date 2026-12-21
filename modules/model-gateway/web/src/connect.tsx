@@ -14,8 +14,7 @@ type ExistingProvider = { providerId: string; displayName: string; credentialCon
 type ExistingModel = { modelId: string; version: number; providerId: string; providerModelVersion: string; capabilities: string[]; maxInputTokens: number; maxOutputTokens: number } & Record<string, unknown>;
 
 export const protocolLabels: Record<string, string> = {
-  openai_chat: t('OpenAI 兼容（对话与向量）'), anthropic_messages: 'Anthropic', gemini: 'Gemini',
-  openai_embeddings: t('OpenAI 兼容（仅向量，旧）'), gemini_embeddings: t('Gemini 向量（旧）'), rerank: t('重排序接口'),
+  openai_chat: t('OpenAI 兼容'), anthropic_messages: 'Anthropic', gemini: 'Gemini',
 };
 // 目录里是英文名；国内常用的几家给中文名，也让“百炼”“硅基流动”这类搜索能命中。
 const chineseNames: Record<string, string> = {
@@ -24,10 +23,6 @@ const chineseNames: Record<string, string> = {
 };
 const displayName = (item: CatalogProvider) => chineseNames[item.catalogId] ?? item.name;
 const capabilityLabels: Record<string, string> = { chat: t('对话'), vision: t('视觉'), embedding: t('向量'), rerank: t('重排'), reasoning: t('推理') };
-const tokenizers = [
-  { value: 'none;tiktoken-go@v0.7.0;cl100k_base', label: 'cl100k_base' },
-  { value: 'none;tiktoken-go@v0.7.0;o200k_base', label: 'o200k_base' },
-];
 const idChars = /[^A-Za-z0-9._:-]+/g;
 export function makeModelId(providerId: string, remoteId: string, taken: Set<string>): string {
   const base = remoteId.replace(idChars, '-').replace(/^-+|-+$/g, '') || 'model';
@@ -154,9 +149,9 @@ function Group({ label, items, onPick }: { label: string; items: CatalogProvider
   );
 }
 
-type Choice = { capabilities: string[]; dimension: number; tokenizer: string };
+type Choice = { capabilities: string[] };
 
-// 拉取供应方账号里可用的模型，勾选后批量添加；向量模型需要填维度。
+// 拉取供应方账号里可用的对话模型，勾选后批量添加。
 export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged, onManual }: {
   provider: ExistingProvider; models: ExistingModel[]; onClose: () => void; onSaved: () => void; onChanged: () => void; onManual: () => void;
 }) {
@@ -173,11 +168,11 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
   const keyword = query.trim().toLowerCase();
   const visible = all.filter((model) => (showUnlisted || !discovery.data?.listed || model.listedByProvider) && (!keyword || `${model.name} ${model.providerModelId}`.toLowerCase().includes(keyword)));
   const picked = [...chosen.keys()].filter((id) => !added.has(id));
-  // 上下文长度跟随供应方/目录给出的最大值：已添加的模型对不上时提示一键更新（向量模型的输出上限不动）。
+  // 上下文长度跟随供应方/目录给出的最大值：已添加的模型对不上时提示一键更新。
   const outdated = models.filter((model) => model.providerId === providerId).flatMap((model) => {
     const found = all.find((item) => item.providerModelId === model.providerModelVersion);
     if (!found?.contextWindow) return [];
-    const output = model.capabilities.includes('embedding') ? model.maxOutputTokens : found.maxOutputTokens ?? model.maxOutputTokens;
+    const output = found.maxOutputTokens ?? model.maxOutputTokens;
     return found.contextWindow !== model.maxInputTokens || output !== model.maxOutputTokens ? [{ model, input: found.contextWindow, output }] : [];
   });
   const syncLimits = () => run(async () => {
@@ -190,7 +185,7 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
 
   const toggle = (model: AvailableModel, on: boolean) => setChosen((current) => {
     const next = new Map(current);
-    if (on) next.set(model.providerModelId, { capabilities: model.capabilities, dimension: 1024, tokenizer: tokenizers[0].value });
+    if (on) next.set(model.providerModelId, { capabilities: model.capabilities });
     else next.delete(model.providerModelId);
     return next;
   });
@@ -204,7 +199,6 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
       for (const id of picked) {
         const model = all.find((item) => item.providerModelId === id)!;
         const choice = chosen.get(id)!;
-        const embedding = choice.capabilities.includes('embedding');
         const modelId = makeModelId(providerId, id, taken);
         taken.add(modelId);
         if (!firstChatModelId && choice.capabilities.includes('chat')) firstChatModelId = modelId;
@@ -212,8 +206,8 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
         await api(`/v1/admin/models/${encodeURIComponent(modelId)}`, {
           method: 'PUT', idempotencyKey: key, body: {
             expectedVersion: 0, idempotencyKey: key, model: {
-              modelId, version: 1, providerId, providerModelVersion: id, capabilities: choice.capabilities, dimension: embedding ? choice.dimension : 0,
-              preprocessorVersion: embedding ? choice.tokenizer : 'none', maxInputTokens: model.contextWindow ?? (embedding ? 8192 : 32768), maxOutputTokens: embedding ? 0 : model.maxOutputTokens ?? 8192,
+              modelId, version: 1, providerId, providerModelVersion: id, capabilities: choice.capabilities, dimension: 0,
+              preprocessorVersion: 'none', maxInputTokens: model.contextWindow ?? 32768, maxOutputTokens: model.maxOutputTokens ?? 8192,
               catalogOrigin: 'manual', manualOverride: true, enabled: true,
             },
           },
@@ -270,14 +264,6 @@ export function AddModelsDialog({ provider, models, onClose, onSaved, onChanged,
                           {exists && <Token label={t('已添加')} color="green" size="sm" />}
                           {discovery.data!.listed && !model.listedByProvider && <Token label={t('账号列表里没有')} color="orange" size="sm" />}
                         </HStack>
-                        {choice?.capabilities.includes('embedding') && !exists && (
-                          <FormGrid>
-                            <NumberInput description={t('向量维度，见供应方文档。')} label={t('维度')} minValue={1} value={choice.dimension} isDisabled={busy}
-                              onChange={(dimension) => setChosen((previous) => new Map(previous).set(model.providerModelId, { ...choice, dimension }))} />
-                            <SelectInput label={t('分词器')} options={tokenizers} value={choice.tokenizer} isDisabled={busy}
-                              onChange={(tokenizer) => setChosen((previous) => new Map(previous).set(model.providerModelId, { ...choice, tokenizer }))} />
-                          </FormGrid>
-                        )}
                       </VStack>} />
                   );
                 })}

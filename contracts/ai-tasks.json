@@ -2,26 +2,10 @@
   "version": 1,
   "tiers": [
     "fast",
-    "accurate",
-    "vision",
-    "embedding",
-    "rerank"
+    "accurate"
   ],
   "singleSource": true,
   "tasks": [
-    {
-      "id": "qa.inspect",
-      "name": "检索核查",
-      "owner": "knowledge",
-      "defaultTier": "fast",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 800,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
     {
       "id": "qa.translate-question",
       "name": "提问翻译",
@@ -49,32 +33,8 @@
       "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
     },
     {
-      "id": "qa.compact",
-      "name": "对话增量压缩",
-      "owner": "qa",
-      "defaultTier": "fast",
-      "defaultMemoryRoles": [],
-      "defaultMaxOutputTokens": 1500,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "knowledge.context",
-      "name": "检索单元背景上下文",
-      "owner": "knowledge",
-      "defaultTier": "fast",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 500,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
       "id": "knowledge.summary",
-      "name": "文档卡片（摘要、主题、能回答的问题）",
+      "name": "PageIndex 章节摘要与全站概括",
       "owner": "knowledge",
       "defaultTier": "fast",
       "defaultMemoryRoles": [],
@@ -82,67 +42,6 @@
       "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
       "targetLanguageRole": "translation-target按目标语言选择",
       "source": "2026-10-21 文档索引重新设计：每篇文档一张卡片，给问答路由用"
-    },
-    {
-      "id": "knowledge.describe",
-      "name": "文字附件/视频公开元信息描述",
-      "owner": "knowledge",
-      "defaultTier": "fast",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 800,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "knowledge.describe-visual",
-      "name": "图片、画板、视频封面视觉描述",
-      "owner": "knowledge",
-      "defaultTier": "vision",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 800,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "knowledge.extract-attachment",
-      "name": "非文本附件内容提取",
-      "owner": "knowledge",
-      "defaultTier": "vision",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 1500,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "knowledge.embed",
-      "name": "生成向量",
-      "owner": "knowledge",
-      "defaultTier": "embedding",
-      "defaultMemoryRoles": [],
-      "defaultMaxOutputTokens": 0,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "knowledge.rerank",
-      "name": "召回重排",
-      "owner": "knowledge",
-      "defaultTier": "rerank",
-      "defaultMemoryRoles": [],
-      "defaultMaxOutputTokens": 0,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
     },
     {
       "id": "localization.document",
@@ -177,21 +76,6 @@
       "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
     },
     {
-      "id": "localization.terms",
-      "name": "首次文档术语抽取",
-      "owner": "localization",
-      "defaultTier": "accurate",
-      "defaultMemoryRoles": [
-        "project-overview",
-        "translation-common",
-        "translation-target"
-      ],
-      "defaultMaxOutputTokens": 1000,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
       "id": "localization.review",
       "name": "可选反思润色",
       "owner": "localization",
@@ -214,19 +98,6 @@
       "defaultTier": "fast",
       "defaultMemoryRoles": [],
       "defaultMaxOutputTokens": 100,
-      "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
-      "targetLanguageRole": "translation-target按目标语言选择",
-      "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
-    },
-    {
-      "id": "memory.overview",
-      "name": "项目概述维护",
-      "owner": "memory",
-      "defaultTier": "fast",
-      "defaultMemoryRoles": [
-        "project-overview"
-      ],
-      "defaultMaxOutputTokens": 500,
       "outputLimitMeaning": "0仅表示非聊天操作，无文本输出额度；不表示无限输出",
       "targetLanguageRole": "translation-target按目标语言选择",
       "source": "old产品ai-models/memory与D44/D46/D48/D50；未给数值的附属任务以同类输出界限作为新工程默认，界面可调整"
@@ -282,15 +153,6 @@
     ],
     "accurate": [
       "chat"
-    ],
-    "vision": [
-      "vision"
-    ],
-    "embedding": [
-      "embedding"
-    ],
-    "rerank": [
-      "rerank"
     ]
   }
 }

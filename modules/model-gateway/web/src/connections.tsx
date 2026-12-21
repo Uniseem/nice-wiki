@@ -25,7 +25,7 @@ export function ProviderSidebar({
   providers, selected, section, onSelect, onSection, onAdd, onQuick,
 }: {
   providers: Provider[]; selected?: string; section: string;
-  onSelect: (id: string) => void; onSection: (id: 'text' | 'profiles') => void; onAdd: () => void; onQuick: () => void;
+  onSelect: (id: string) => void; onSection: (id: 'text') => void; onAdd: () => void; onQuick: () => void;
 }) {
   const [query, setQuery] = useState('');
   const keyword = query.trim().toLowerCase();
@@ -55,8 +55,7 @@ export function ProviderSidebar({
     <Divider />
     <VStack padding={3} className="shrink-0">
       <List density="compact" aria-label={t('模型配置')}>
-        <ListItem label={t('默认模型')} isSelected={section === 'text'} onClick={() => onSection('text')} />
-        <ListItem label={t('高级设置')} isSelected={section === 'advanced'} onClick={() => onSection('profiles')} />
+        <ListItem label={t('站点模型')} isSelected={section === 'text'} onClick={() => onSection('text')} />
         <ListItem label={t('OpenRouter 一键配置')} onClick={onQuick} />
       </List>
     </VStack>
@@ -128,7 +127,7 @@ export function ProviderDetail({
   </VStack>;
 }
 
-export const canProbe = (model: ConnectedModel) => model.enabled && model.capabilities.some((capability) => ['chat', 'embedding', 'rerank', 'decision', 'translation'].includes(capability));
+export const canProbe = (model: ConnectedModel) => model.enabled && model.capabilities.some((capability) => ['chat', 'translation'].includes(capability));
 
 function probeDetail(probe: Probe): string {
   if (probe.invocation.state === 'succeeded') return probe.latencyMs === undefined

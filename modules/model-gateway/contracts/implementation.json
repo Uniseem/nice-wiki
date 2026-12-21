@@ -8372,122 +8372,6 @@
       "purpose": "真实安全目录读取与费用策略；账本/价格及space/最近探测分支按台账未完成。",
       "functions": [
         {
-          "id": "model-gateway.ReadModels",
-          "name": "ReadModels",
-          "signature": "func ReadModels(ctx context.Context, op OperationContext, input ReadModelsInput) (ReadModelsResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "ReadModelsInput",
-              "description": "封闭业务输入；逐字段见types $defs/ReadModelsInput",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "ReadModelsResult",
-              "description": "成功结果；逐字段见types $defs/ReadModelsResult",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "读取模型能力声明",
-          "steps": [
-            "根目录owner纯服务或portal当前model.manage管理员，一次严格当前epoch快照读模型，停用模型仍显示",
-            "能力可选过滤，按modelId排序，超过256失败不截断；损坏/异代失败关闭，不探测或读秘密",
-            "每条embedding模型配置完整才附可选embeddingSpace五字段；只用MG原有有序JSON算法权威生产，不让消费者跨域复制hash",
-            "ModelWithSpace同一生产助手附modelSnapshotHash，供缓存筛选，不要求外域复制算法。"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "when": "调用主体或当前权限不足",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "when": "本地水位、配置版本/代次或预授权条件变化",
-              "retryable": false
-            },
-            {
-              "code": "NOT_FOUND",
-              "when": "费用策略尚未配置",
-              "retryable": false
-            },
-            {
-              "code": "CONFLICT",
-              "when": "幂等键绑定不同输入或代次",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "持久元数据或原回执损坏",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "存储、代次或即时授权不可用",
-              "retryable": true
-            },
-            {
-              "code": "BUDGET_EXCEEDED",
-              "when": "结果超过响应上限，不截断伪装完整结果",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "when": "IO取消",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "when": "IO到截止",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "when": "规范JSON编码失败",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "根任务目录owner纯服务，或portal当前model.manage管理员。"
-          },
-          "concurrency": "严格当前epoch快照；必要权限RPC前结束预读事务，短写事务重核回执/屏障/CAS。",
-          "idempotency": "有idempotencyKey时按siteId+actorId+函数ID+key唯一，保留7天；同规范输入SHA256返回原结果，不同hash为CONFLICT；无key的纯读取/计算可重复，后台写入以对象/版本/lease/eventId唯一防重复。",
-          "dependencies": [
-            "model-gateway.ModelEmbeddingSpace",
-            "model-gateway.ModelSnapshotHash",
-            "model-gateway.beginAdminSnapshot",
-            "model-gateway.readCatalogModels",
-            "model-gateway.requireCatalogReader"
-          ],
-          "resources": [
-            "本域私有目录配置/策略/屏障/原回执/审计表，根唯一AI任务目录生成表"
-          ],
-          "contract": "binding"
-        },
-        {
           "id": "model-gateway.ReadProfiles",
           "name": "ReadProfiles",
           "signature": "func ReadProfiles(ctx context.Context, op OperationContext, input ReadProfilesInput) (ReadProfilesResult, error)",
@@ -10127,7 +10011,6 @@
           "concurrency": "共用上层快照；纯函数无IO；权限RPC不持SQL事务。",
           "idempotency": "读取或映射无独立副作用。",
           "dependencies": [
-            "model-gateway.ReadModels",
             "model-gateway.ReadProfiles",
             "model-gateway.ReadAdminCatalog",
             "model-gateway.ReadFeeBudgetPolicy",
@@ -10280,127 +10163,6 @@
           "contract": "binding"
         },
         {
-          "id": "model-gateway.ReadTaskAssignments",
-          "name": "ReadTaskAssignments",
-          "signature": "func ReadTaskAssignments(ctx context.Context, op OperationContext, input ReadTaskAssignmentsInput) (ReadTaskAssignmentsResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "ReadTaskAssignmentsInput",
-              "description": "封闭业务输入；逐字段见types $defs/ReadTaskAssignmentsInput",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "ReadTaskAssignmentsResult",
-              "description": "成功结果；逐字段见types $defs/ReadTaskAssignmentsResult",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "读取任务模型映射",
-          "steps": [
-            "只接受根AI目录owner范围内纯服务actor；按callerService与生成目录owner过滤，portal管理读取另要求admin+superadmin；其他调用方拒绝",
-            "显式taskId必须在根目录且属于调用方owner，否则分别VALIDATION/FORBIDDEN；不因不存在赋值而放宽服务范围",
-            "beginAvailabilitySnapshot取得同一严格当前epoch快照；读取本域task_assignments按taskId排序，不合成默认已配置记录，未配置返回非null空数组",
-            "持久行校验根taskId、目录defaultTier、正版本与覆盖引用；损坏INTEGRITY_ERROR，所读行异代VERSION_MISMATCH；不读取其他owner的持久值",
-            "输出固定version及已存可选覆盖字段；不读密钥、费用、供应方或执行模型，不创建任务或回执"
-          ],
-          "errors": [
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "维护状态阻止业务写入或执行。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            },
-            {
-              "code": "VALIDATION",
-              "when": "指定任务未登记",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "when": "本地或任务行代次不匹配",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "持久任务配置损坏",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "当前权威快照未知",
-              "retryable": true
-            }
-          ],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "纯服务仅callerService=任务owner的范围；portal admin+superadmin可读全部；跨owner显式单项FORBIDDEN。"
-          },
-          "concurrency": "一次短SQL快照；按owner过滤后投影，不以未知或异代数据返回空结果。",
-          "idempotency": "纯读取当前配置，无写入或费用副作用。",
-          "dependencies": [
-            "model-gateway.CurrentStore",
-            "model-gateway.beginAvailabilitySnapshot",
-            "model-gateway.availabilityReadError"
-          ],
-          "resources": [
-            "根AI任务目录生成表AITaskCatalog；本域runtime_meta/task_assignments只读SQL快照"
-          ],
-          "contract": "binding"
-        },
-        {
           "id": "model-gateway.ReadTaskAvailability",
           "name": "ReadTaskAvailability",
           "signature": "func ReadTaskAvailability(ctx context.Context, op OperationContext, input ReadTaskAvailabilityInput) (ReadTaskAvailabilityResult, error)",
@@ -10450,7 +10212,7 @@
           ],
           "purpose": "免费读取QA任务配置能力",
           "steps": [
-            "接受已验证的 QA 服务，允许读取 qa.preflight、qa.inspect、qa.translate-question 和 qa.answer 的配置状态",
+            "接受已验证的 QA 服务，允许读取 qa.translate-question 和 qa.answer 的配置状态",
             "通过已安装privateStore开始一次只读SQL快照；runtime_meta代次空或缺失为DEPENDENCY_UNAVAILABLE，异代为VERSION_MISMATCH，不沿用允许空水位的通用CheckDataEpoch",
             "按请求顺序逐项读同代task_assignments及cost_class=qa、tier匹配的唯一profiles；缺任务分配或QA档位才返回not_configured，不从根默认值猜已配置",
             "有overrideModelId时替换orderedModelIds首项，保留第二项起备用顺序并去重；原列表空时覆盖模型为唯一候选，不把被替换主模型加回备用；公开配置最多256项，完整配置先作本地eligible过滤，不先截断为16项",
@@ -10862,7 +10624,6 @@
           "dependencies": [
             "model-gateway.ReadTaskAvailability",
             "model-gateway.PutTaskAssignment",
-            "model-gateway.ReadTaskAssignments",
             "identity:checkAuthorization"
           ],
           "resources": [],
@@ -12899,7 +12660,6 @@
             "platform.NewTaskGroup",
             "platform.TaskGroup.Run",
             "model-gateway.InstallExecutionOptions",
-            "model-gateway.NewTokenizerHandlers",
             "platform.LoadServiceIdentity",
             "model-gateway.ensureDataLayout",
             "model-gateway.validateConfig",
@@ -16540,229 +16300,13 @@
       "path": "modules/model-gateway/internal/tokens/tokenize.go",
       "kind": "handwritten",
       "purpose": "固定版本免费真实BPE分词与知识服务HTTP入口",
-      "functions": [
-        {
-          "id": "model-gateway.TokenizeText",
-          "name": "TokenizeText",
-          "signature": "func TokenizeText(ctx context.Context, op OperationContext, input TokenizeTextInput) (TokenizeTextResult, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "input",
-              "type": "TokenizeTextInput",
-              "description": "封闭分词输入",
-              "constraints": "required字段不得省略，额外字段/null拒绝；UTF8字节限制另按步骤检查。"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "result",
-              "type": "TokenizeTextResult",
-              "description": "原文真实BPE偏移和固定空间身份",
-              "constraints": "仅全部成功校验/提交后返回；未产生字段用schema允许的缺失，不返回null。"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "nil表示成功；非nil映射公共Problem与本函数错误集合",
-              "constraints": "只能返回errors登记code；无prompt/secret/IP/原请求体；失败结果零值不得被调用方使用。"
-            }
-          ],
-          "purpose": "校验本函数知识纯服务权限和4MiB字节预算；字符数由生成入口校验。",
-          "steps": [
-            "校验本函数知识纯服务权限和4MiB字节预算；字符数由生成入口校验。",
-            "ReadTokenizerModel读取已启用同代嵌入模型，ModelEmbeddingSpace保持原五字段身份算法。",
-            "仅支持不可变preprocessorVersion精确none;tiktoken-go@v0.7.0;cl100k_base或o200k_base；不进行隐式正规化、猜模型编码或fallback。",
-            "使用已批准固定MIT依赖本地Encode，逐片验证覆盖原文并给出真实字节结束偏移；计算原文SHA256，无记录正文、供应方或费用IO。"
-          ],
-          "errors": [
-            {
-              "code": "VALIDATION",
-              "httpStatus": 400,
-              "meaning": "输入字段、范围、字节预算或声明配置不合法，业务事务不提交。",
-              "retryable": false
-            },
-            {
-              "code": "UNAUTHENTICATED",
-              "httpStatus": 401,
-              "meaning": "服务凭证、访客凭证或管理会话缺失/过期。",
-              "retryable": false
-            },
-            {
-              "code": "FORBIDDEN",
-              "httpStatus": 403,
-              "meaning": "身份、租户、对象拥有者或登记权限不满足。",
-              "retryable": false
-            },
-            {
-              "code": "LOCKED",
-              "httpStatus": 409,
-              "meaning": "维护状态阻止业务写入或执行。",
-              "retryable": false
-            },
-            {
-              "code": "CANCELLED",
-              "httpStatus": 409,
-              "meaning": "贯穿取消已经生效，禁止后续业务写入与流输出。",
-              "retryable": false
-            },
-            {
-              "code": "DEADLINE_EXCEEDED",
-              "httpStatus": 504,
-              "meaning": "全链路截止已到，取消子调用；费用未知仍交MG对账。",
-              "retryable": false
-            },
-            {
-              "code": "INTERNAL",
-              "httpStatus": 500,
-              "meaning": "本服务内部错误，事务回滚且记录脱敏requestId。",
-              "retryable": false
-            },
-            {
-              "code": "NOT_FOUND",
-              "httpStatus": 404,
-              "meaning": "当前模型或有效历史价目不存在。",
-              "retryable": false
-            },
-            {
-              "code": "VERSION_MISMATCH",
-              "httpStatus": 409,
-              "meaning": "持久代次与当前代次不一致。",
-              "retryable": false
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "httpStatus": 422,
-              "meaning": "价目规范材料或完整性损坏。",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "httpStatus": 503,
-              "meaning": "持久存储暂不可用；图像预算尚无确认算法时不可重试。",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。"
-          },
-          "concurrency": "纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。",
-          "idempotency": "相同模型不可变声明与相同输入返回相同BPE字节偏移。",
-          "dependencies": [
-            "model-gateway.ReadTokenizerModel",
-            "model-gateway.ModelEmbeddingSpace"
-          ],
-          "resources": [],
-          "contract": "binding"
-        },
-        {
-          "id": "model-gateway.NewTokenizerHandlers",
-          "name": "NewTokenizerHandlers",
-          "signature": "func NewTokenizerHandlers() map[string]http.Handler",
-          "inputs": [],
-          "outputs": [
-            {
-              "name": "handlers",
-              "type": "TokenHandlers",
-              "description": "真实文本预算HTTP映射",
-              "constraints": "失败时结果不可用，不含秘密或正文"
-            }
-          ],
-          "purpose": "绑定tokenizeText真实HTTP映射；可信边界严格校验，统一Problem、no-store，不记录正文。",
-          "steps": [
-            "绑定tokenizeText真实HTTP映射；可信边界严格校验，统一Problem、no-store，不记录正文。"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。"
-          },
-          "concurrency": "纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。",
-          "idempotency": "相同模型不可变声明与相同输入返回相同BPE字节偏移。",
-          "dependencies": [
-            "model-gateway.TokenizeText"
-          ],
-          "resources": [],
-          "contract": "reference"
-        }
-      ]
+      "functions": []
     },
     {
       "path": "modules/model-gateway/internal/catalog/tokenizer.go",
       "kind": "handwritten",
       "purpose": "免费分词读取同代模型固定身份",
-      "functions": [
-        {
-          "id": "model-gateway.ReadTokenizerModel",
-          "name": "ReadTokenizerModel",
-          "signature": "func ReadTokenizerModel(ctx context.Context, op OperationContext, modelID string) (Model, error)",
-          "inputs": [
-            {
-              "name": "ctx",
-              "type": "context.Context",
-              "description": "Go取消与截止控制",
-              "constraints": "不可nil；与op.deadline取最早截止。"
-            },
-            {
-              "name": "op",
-              "type": "OperationContext",
-              "description": "可信执行元数据",
-              "constraints": "公共schema；入口验证来源、权限、dataEpoch、rootOperationId和costClass继承。"
-            },
-            {
-              "name": "modelID",
-              "type": "Identifier",
-              "description": "固定模型ID",
-              "constraints": "入口已验证标识符"
-            }
-          ],
-          "outputs": [
-            {
-              "name": "model",
-              "type": "Model",
-              "description": "同代模型不可变身份",
-              "constraints": "非嵌入或停用拒绝"
-            },
-            {
-              "name": "err",
-              "type": "error",
-              "description": "公共错误",
-              "constraints": "失败结果不可用"
-            }
-          ],
-          "purpose": "一次只读SQL取得已启用模型身份与实际runtime_meta代次，拒绝非同代或非嵌入模型。",
-          "steps": [
-            "一次只读SQL取得已启用模型身份与实际runtime_meta代次，拒绝非同代或非嵌入模型。"
-          ],
-          "errors": [],
-          "sideEffects": [],
-          "authorization": {
-            "permission": "service",
-            "rule": "仅知识纯服务从已验证入口调用，不接受用户自报空间或编码。"
-          },
-          "concurrency": "纯计算跟随调用者；只读模型与运行代次从同一SQL语句取得，无收费或业务写入。",
-          "idempotency": "相同模型不可变声明与相同输入返回相同BPE字节偏移。",
-          "dependencies": [
-            "model-gateway.CurrentStore"
-          ],
-          "resources": [],
-          "contract": "reference"
-        }
-      ]
+      "functions": []
     },
     {
       "path": "modules/model-gateway/internal/invocation/recovery.go",

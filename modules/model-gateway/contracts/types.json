@@ -236,11 +236,7 @@
           "type": "string",
           "enum": [
             "fast",
-            "accurate",
-            "vision",
-            "embedding",
-            "rerank",
-            "decision"
+            "accurate"
           ],
           "description": "五档"
         },
@@ -738,11 +734,7 @@
           "type": "string",
           "enum": [
             "fast",
-            "accurate",
-            "vision",
-            "embedding",
-            "rerank",
-            "decision"
+            "accurate"
           ],
           "description": "根唯一AI任务目录登记的默认档位；不能用输入改写目录"
         },
@@ -4022,12 +4014,10 @@
         "taskId": {
           "type": "string",
           "enum": [
-            "qa.preflight",
-            "qa.inspect",
             "qa.answer",
             "qa.translate-question"
           ],
-          "description": "首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务"
+          "description": "首页QA可配置能力检查的固定调用范围"
         },
         "available": {
           "type": "boolean"
@@ -4057,15 +4047,13 @@
           "items": {
             "type": "string",
             "enum": [
-              "qa.preflight",
-              "qa.inspect",
               "qa.answer",
               "qa.translate-question"
             ],
-            "description": "首页QA可配置能力检查的固定调用范围，含QA链knowledge检索核查任务"
+            "description": "首页QA可配置能力检查的固定调用范围"
           },
           "minItems": 1,
-          "maxItems": 4,
+          "maxItems": 2,
           "uniqueItems": true
         }
       },
@@ -5041,8 +5029,6 @@
             "enum": [
               "chat",
               "vision",
-              "embedding",
-              "rerank",
               "reasoning"
             ]
           },

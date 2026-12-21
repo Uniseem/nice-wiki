@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改。仅登记未来实现位置，尚未创建这些源码；函数行为见 [functions.md](functions.md)。
 
-文件 83 个：手写 68、UI 1、生成 4、配置 6、迁移 4。函数 210 个：约束 35，参考 175。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
+文件 83 个：手写 68、UI 1、生成 4、配置 6、迁移 4。函数 205 个：约束 32，参考 173。入口、契约、配置和部署文件按清单建立；internal/ 与界面 src/ 下的拆分属于参考，实现时可调整并在交付时同步合同。
 
 | 未来路径 | 类别 | 职责 | 函数 |
 |---|---|---|---|
@@ -26,8 +26,8 @@
 | `modules/model-gateway/internal/tokens/budget.go` | 手写 | 保守估算请求预算所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.ValidateEmbeddingSpace`（参考） |
 | `modules/model-gateway/internal/concurrency/lease.go` | 手写 | 限制供应方并发所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.AcquireProviderSlot`（参考）、`model-gateway.ReleaseProviderSlot`（参考） |
 | `modules/model-gateway/internal/events/outbox.go` | 手写 | 原子记录业务事件所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.PublishOutbox` |
-| `modules/model-gateway/internal/admin/read.go` | 手写 | 真实安全目录读取与费用策略；账本/价格及space/最近探测分支按台账未完成。 | `model-gateway.ReadModels`、`model-gateway.ReadProfiles`、`model-gateway.ReadFeeBudgetPolicy`、`model-gateway.PutFeeBudgetPolicy`、`model-gateway.ReadAdminCatalog`、`model-gateway.requireCatalogReader`（参考）、`model-gateway.beginAdminSnapshot`（参考）、`model-gateway.readCatalogModels`（参考）、`model-gateway.readCatalogProfiles`（参考）、`model-gateway.readCatalogProviders`（参考）、`model-gateway.readCatalogAssignments`（参考）、`model-gateway.requireFeePolicyActor`（参考）、`model-gateway.readFeePolicy`（参考）、`model-gateway.readFeePolicyReceipt`（参考）、`model-gateway.adminStorageError`（参考）、`model-gateway.NewAdminHandlers`（参考） |
-| `modules/model-gateway/internal/catalog/task.go` | 手写 | 任务分配配置读写与QA免费可用性读取；真实本域SQL、权限、CAS、回执和平台outbox，不调用供应方。 | `model-gateway.PutTaskAssignment`、`model-gateway.ReadTaskAssignments`、`model-gateway.ReadTaskAvailability`、`model-gateway.beginAvailabilitySnapshot`（参考）、`model-gateway.readAvailabilityTask`（参考）、`model-gateway.readAvailabilityCandidate`（参考）、`model-gateway.availabilityReadError`（参考）、`model-gateway.NewTaskAvailabilityHandlers`（参考）、`model-gateway.readTaskAssignmentReceipt`（参考）、`model-gateway.validateTaskOverride`（参考） |
+| `modules/model-gateway/internal/admin/read.go` | 手写 | 真实安全目录读取与费用策略；账本/价格及space/最近探测分支按台账未完成。 | `model-gateway.ReadProfiles`、`model-gateway.ReadFeeBudgetPolicy`、`model-gateway.PutFeeBudgetPolicy`、`model-gateway.ReadAdminCatalog`、`model-gateway.requireCatalogReader`（参考）、`model-gateway.beginAdminSnapshot`（参考）、`model-gateway.readCatalogModels`（参考）、`model-gateway.readCatalogProfiles`（参考）、`model-gateway.readCatalogProviders`（参考）、`model-gateway.readCatalogAssignments`（参考）、`model-gateway.requireFeePolicyActor`（参考）、`model-gateway.readFeePolicy`（参考）、`model-gateway.readFeePolicyReceipt`（参考）、`model-gateway.adminStorageError`（参考）、`model-gateway.NewAdminHandlers`（参考） |
+| `modules/model-gateway/internal/catalog/task.go` | 手写 | 任务分配配置读写与QA免费可用性读取；真实本域SQL、权限、CAS、回执和平台outbox，不调用供应方。 | `model-gateway.PutTaskAssignment`、`model-gateway.ReadTaskAvailability`、`model-gateway.beginAvailabilitySnapshot`（参考）、`model-gateway.readAvailabilityTask`（参考）、`model-gateway.readAvailabilityCandidate`（参考）、`model-gateway.availabilityReadError`（参考）、`model-gateway.NewTaskAvailabilityHandlers`（参考）、`model-gateway.readTaskAssignmentReceipt`（参考）、`model-gateway.validateTaskOverride`（参考） |
 | `modules/model-gateway/internal/catalog/refresh.go` | 手写 | 刷新公开模型目录所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.RefreshModelCatalog`、`model-gateway.DownloadModelCatalog`（参考）、`model-gateway.NormalizeModelCatalog`（参考）、`model-gateway.ApplyCatalogSnapshot`（参考）、`model-gateway.SaveCatalogPrice`（参考）、`model-gateway.NewCatalogRefreshHandlers`（参考）、`model-gateway.ReadCatalogSource`（参考） |
 | `modules/model-gateway/internal/admin/probe.go` | 手写 | 显式测试连接所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.CreateConnectionProbe`、`model-gateway.ReadLatestProbes`（参考）、`model-gateway.FeeProbeLimit`（参考）、`model-gateway.ReadConnectionProbe` |
 | `modules/model-gateway/internal/invocation/fallback.go` | 手写 | 费用安全保留备用与格式重试所属未来实现文件；Go包，禁止直接访问其他域私有存储。 | `model-gateway.CreateFallbackAttempt`（参考） |
@@ -58,8 +58,8 @@
 | `modules/model-gateway/migrations/006_execution.sql` | 手写 | schemaVersion6追加真实attempt/预留投影/原输入回执/凭据引用/人工证明；旧行不猜填。 | 无 |
 | `modules/model-gateway/internal/security/headers.go` | 手写 | 本域主密钥及供应方固定路线的安全映射，不访问其他域私有表。 | `model-gateway.SecretHeaderName`（参考）、`model-gateway.PrepareHeaderSecrets`（参考）、`model-gateway.SaveHeaderSecrets`（参考）、`model-gateway.OpenAttemptCredential`（参考）、`model-gateway.OpenAttemptHeaders`（参考） |
 | `modules/model-gateway/migrations/007_provider_dispatch.sql` | 手写 | schemaVersion7追加固定路线凭据引用、加密额外头及安全结果hash；不猜填旧引用。 | 无 |
-| `modules/model-gateway/internal/tokens/tokenize.go` | 手写 | 固定版本免费真实BPE分词与知识服务HTTP入口 | `model-gateway.TokenizeText`、`model-gateway.NewTokenizerHandlers`（参考） |
-| `modules/model-gateway/internal/catalog/tokenizer.go` | 手写 | 免费分词读取同代模型固定身份 | `model-gateway.ReadTokenizerModel`（参考） |
+| `modules/model-gateway/internal/tokens/tokenize.go` | 手写 | 固定版本免费真实BPE分词与知识服务HTTP入口 | 无 |
+| `modules/model-gateway/internal/catalog/tokenizer.go` | 手写 | 免费分词读取同代模型固定身份 | 无 |
 | `modules/model-gateway/internal/invocation/recovery.go` | 手写 | 本域原调用付费执行、取消恢复或供应方证据的实际闭环源码；禁止跨域私有访问。 | `model-gateway.InvocationSafeToRetry`（参考）、`model-gateway.RecoverLeases`（参考） |
 | `modules/model-gateway/internal/invocation/execute.go` | 手写 | 本域原调用付费执行、取消恢复或供应方证据的实际闭环源码；禁止跨域私有访问。 | `model-gateway.InvocationResultState`（参考）、`model-gateway.ExecuteInvocation`（参考）、`model-gateway.ReadExecutionRecord`（参考）、`model-gateway.ReadExecutionAttempt`（参考）、`model-gateway.ClaimInvocationLease`（参考）、`model-gateway.RenewInvocationLease`（参考）、`model-gateway.PrepareInvocationAttempt`（参考）、`model-gateway.ErrorCode`（参考）、`model-gateway.Nonempty`（参考） |
 | `modules/model-gateway/internal/invocation/finish.go` | 手写 | 本域原调用付费执行、取消恢复或供应方证据的实际闭环源码；禁止跨域私有访问。 | `model-gateway.ReleaseUnacceptedAttempt`（参考）、`model-gateway.FinishCancelledInvocation`（参考）、`model-gateway.FinishInvocation`（参考）、`model-gateway.FinishInterruptedInvocation`（参考） |

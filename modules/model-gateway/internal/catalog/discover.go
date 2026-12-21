@@ -252,14 +252,11 @@ func DiscoverProviderModels(ctx context.Context, op platform.OperationContext, i
 	return result, nil
 }
 
-// inferCapabilities 按目录模态和模型名推断能力；第二个返回值为 false 表示不是文本或向量模型。
+// inferCapabilities 按目录模态和模型名推断能力；第二个返回值为 false 表示不是对话模型（向量、重排、图像等站点用不上）。
 func inferCapabilities(id string, known *directoryModel, methods []string) ([]gen.AvailableModelCapabilities, bool) {
 	lower := strings.ToLower(id)
-	switch {
-	case strings.Contains(lower, "rerank"):
-		return []gen.AvailableModelCapabilities{gen.AvailableModelCapabilitiesRerank}, true
-	case strings.Contains(lower, "embed") || (slices.Contains(methods, "embedContent") && !slices.Contains(methods, "generateContent")):
-		return []gen.AvailableModelCapabilities{gen.AvailableModelCapabilitiesEmbedding}, true
+	if strings.Contains(lower, "rerank") || strings.Contains(lower, "embed") || (slices.Contains(methods, "embedContent") && !slices.Contains(methods, "generateContent")) {
+		return nil, false
 	}
 	if known != nil && len(known.Modalities.Output) > 0 && !slices.Contains(known.Modalities.Output, "text") {
 		return nil, false

@@ -6,21 +6,18 @@ import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
 
 // 任务目录与 contracts/ai-tasks.json 一致；新增任务时这里要同步。
+// 后台只有两个模型：问答模型走 accurate 档位，知识库模型走 fast 档位。
 export const tasks: [string, string, string][] = [
-  ['qa.inspect', 'fast', t('检索核查')], ['qa.translate-question', 'accurate', t('提问翻译')], ['qa.answer', 'accurate', t('最终回答')],
-  ['qa.compact', 'fast', t('对话增量压缩')],
-  ['knowledge.summary', 'fast', t('索引模型')],
-  ['knowledge.describe', 'fast', t('文字附件/视频公开元信息描述')],
-  ['knowledge.describe-visual', 'vision', t('图片、画板、视频封面视觉描述')], ['knowledge.extract-attachment', 'vision', t('非文本附件内容提取')],
-  ['localization.document', 'accurate', t('块级文档翻译')], ['localization.ui', 'accurate', t('站点/界面文字翻译')], ['localization.terms', 'accurate', t('首次文档术语抽取')],
-  ['localization.review', 'accurate', t('可选反思润色')], ['localization.suggest', 'fast', t('语言切换建议')],
+  ['qa.translate-question', 'accurate', t('提问翻译')], ['qa.answer', 'accurate', t('最终回答')],
+  ['localization.document', 'accurate', t('块级文档翻译')], ['localization.ui', 'accurate', t('站点/界面文字翻译')], ['localization.review', 'accurate', t('可选反思润色')],
+  ['knowledge.summary', 'fast', t('PageIndex 章节摘要与全站概括')], ['localization.suggest', 'fast', t('语言切换建议')],
   ['content.slug', 'fast', t('首次发布路径名')], ['content.seo', 'fast', t('首次发布 SEO 描述')],
 ];
 
+// 每个档位在各用途下的共享档位：问答模型=accurate，知识库模型=fast。
 export const sharedTextProfiles = [
-  ['qa', 'accurate'], ['qa', 'fast'], ['admin-probe', 'accurate'], ['background', 'accurate'], ['background', 'fast'],
+  ['qa', 'accurate'], ['background', 'accurate'], ['admin-probe', 'accurate'], ['qa', 'fast'], ['background', 'fast'],
 ] as const;
-export const tierCapability: Record<string, string> = { fast: 'chat', accurate: 'chat', vision: 'vision', embedding: 'embedding', rerank: 'rerank' };
 
 type Money = { currency: string; micros: number };
 type Provider = { providerId: string; version: number; enabled: boolean; credentialConfigured: boolean; credentialVersion: number } & Record<string, unknown>;
@@ -29,19 +26,20 @@ type Profile = { profileId: string; version: number; costClass: string; tier: st
 type Assignment = { taskId: string; tier: string; version: number; overrideModelId?: string };
 type Catalog = { providers: Provider[]; models: Model[]; profiles: Profile[]; taskAssignments: Assignment[] };
 
-export async function assignTask(catalog: { taskAssignments: Assignment[] }, [taskId, tier]: [string, string, string], modelId?: string) {
+export async function assignTask(catalog: { taskAssignments: Assignment[] }, [taskId, tier]: [string, string, string]) {
   const current = catalog.taskAssignments.find((item) => item.taskId === taskId);
-  if (current && current.overrideModelId === modelId) return;
+  if (current && !current.overrideModelId) return;
   const idempotencyKey = newKey();
   await api(`/v1/task-assignments/${taskId}`, { method: 'PUT', idempotencyKey, body: {
     expectedVersion: current?.version ?? 0, idempotencyKey,
-    assignment: { taskId, tier: current?.tier ?? tier, version: (current?.version ?? 0) + 1, ...(modelId && { overrideModelId: modelId }) },
+    assignment: { taskId, tier: current?.tier ?? tier, version: (current?.version ?? 0) + 1 },
   } });
 }
 
-// 把选中的对话模型写进站点共用的五个文本档位，并为尚未分配的文字类任务建立默认路由。
-export async function applyDefaultTextModel(catalog: Catalog, modelId: string): Promise<void> {
-  for (const [costClass, tier] of sharedTextProfiles) {
+// 把模型写进某个档位（accurate=问答模型，fast=知识库模型）在各用途下的共享档位，并补齐该档位任务的分配、清掉旧的单任务指定模型。
+export async function applyTierModel(catalog: Catalog, tier: 'accurate' | 'fast', modelId: string): Promise<void> {
+  for (const [costClass, profileTier] of sharedTextProfiles) {
+    if (profileTier !== tier) continue;
     const matching = catalog.profiles.filter((profile) => profile.costClass === costClass && profile.tier === tier);
     for (const previous of matching.length ? matching : [undefined]) {
       if (previous?.orderedModelIds[0] === modelId) continue;
@@ -59,10 +57,14 @@ export async function applyDefaultTextModel(catalog: Catalog, modelId: string): 
     }
   }
   for (const task of tasks) {
-    if (tierCapability[task[1]] === 'chat' && !catalog.taskAssignments.some((item) => item.taskId === task[0])) {
-      await assignTask(catalog, task);
-    }
+    if (task[1] === tier) await assignTask(catalog, task);
   }
+}
+
+// 新站点第一次选模型：问答模型和知识库模型都先用它。
+export async function applyDefaultTextModel(catalog: Catalog, modelId: string): Promise<void> {
+  await applyTierModel(catalog, 'accurate', modelId);
+  await applyTierModel(await api<Catalog>('/v1/admin/catalog'), 'fast', modelId);
 }
 
 // 手动接入供应方并添加首个对话模型后，若站点还没有可用的文本档位，直接设为默认文本模型，免得还需再进“默认模型”点一次。
@@ -74,9 +76,9 @@ export async function ensureDefaultTextModel(modelId: string): Promise<void> {
 const providerId = 'openrouter';
 const baseUrl = 'https://openrouter.ai/api/v1';
 const presetModels = [
-  { modelId: 'deepseek-flash', providerModelVersion: '~deepseek/deepseek-flash-latest', capabilities: ['chat', 'vision'], dimension: 0, preprocessorVersion: 'none', maxInputTokens: 1048576, maxOutputTokens: 65536 },
+  { modelId: 'deepseek-flash', providerModelVersion: '~deepseek/deepseek-flash-latest', capabilities: ['chat'], dimension: 0, preprocessorVersion: 'none', maxInputTokens: 1048576, maxOutputTokens: 65536 },
 ];
-const tierModel: Record<string, string> = { fast: 'deepseek-flash', accurate: 'deepseek-flash', vision: 'deepseek-flash' };
+const tierModel: Record<string, string> = { fast: 'deepseek-flash', accurate: 'deepseek-flash' };
 const costClasses = ['qa', 'background', 'admin-probe'];
 const concurrency = 32;
 const requestTimeout = 180000;
@@ -91,7 +93,7 @@ async function configure(secret: string, step: (label: string) => void): Promise
   const c = await api<Catalog>('/v1/admin/catalog');
   step(t('保存密钥'));
   const existing = c.providers.find((provider) => provider.providerId === providerId);
-  // 翻译、索引、问答和发布时的 AI 会同时调用，并发给足，避免被网关自己限流。
+  // 翻译、知识库、问答和发布时的 AI 会同时调用，并发给足，避免被网关自己限流。
   // 请求超时按整次流式回复计，长文档翻译一批要写几千词元，给到上限 180 秒；卡住由片段间隔超时兜住。
   if (!existing || !existing.enabled || existing.baseUrl !== baseUrl) {
     const { credentialConfigured: _configured, ...fields } = existing ?? {} as Provider;
