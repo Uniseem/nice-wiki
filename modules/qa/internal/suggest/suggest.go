@@ -226,7 +226,7 @@ func writeRun(ctx context.Context, op platform.OperationContext, state, note str
 
 type candidate struct{ Question, Source string }
 
-// refresh 让模型按已发布文档目录和全站概括出题，替换未置顶的问题；删掉过的问题 30 天内不再选。
+// refresh 让模型按已发布文档标题出题，替换未置顶的问题；删掉过的问题 30 天内不再选。
 func refresh(ctx context.Context, op platform.OperationContext, count int) (_ string, caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
@@ -240,13 +240,12 @@ func refresh(ctx context.Context, op platform.OperationContext, count int) (_ st
 	if want <= 0 {
 		return "置顶问题已占满", nil
 	}
-	overview := qaruntime.ReadSiteOverview(ctx, op)
 	titles := make([]string, 0, len(docs))
 	for _, doc := range docs {
 		titles = append(titles, doc.title)
 	}
-	payload, _ := json.Marshal(map[string]any{"overview": platform.Clip(overview, 6000), "documents": titles, "count": want + 3})
-	instruction := "任务：为文档站挑出访客最可能问的问题。读取输入 JSON：overview 是全站概括，documents 是已发布文档标题。" +
+	payload, _ := json.Marshal(map[string]any{"documents": titles, "count": want + 3})
+	instruction := "任务：为文档站挑出访客最可能问的问题。读取输入 JSON：documents 是已发布文档标题。" +
 		"用语言代码 " + runtime.BaseLanguage + " 对应的语言写出 count 个具体、可以从文档里找到答案的问题，每个不超过 40 字，互不重复；" +
 		"source 填最相关的那篇文档标题（必须原样取自 documents）。返回单个 JSON 对象：{\"items\":[{\"question\":\"…\",\"source\":\"…\"}]}。"
 	profile := try.Value(qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"))
@@ -367,12 +366,10 @@ func generate(ctx context.Context, op platform.OperationContext, id, question st
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	policy := try.Value(qaruntime.ReadPolicy(tx))
 	tx.Close()
-	guide := try.Value(answer.ReadAgentGuide(ctx, op, "", 0, 16000))
 	memory := qaruntime.ResolveMemory(ctx, op, "qa.answer", runtime.BaseLanguage)
-	overview := qaruntime.ReadSiteOverview(ctx, op)
 	profile := try.Value(qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"))
-	prompt := try.Value(answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Overview: overview, Evidence: "[]", Agent: true, Guide: guide.Content}, History: []gen.Message{}}))
-	generated := try.Value(answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{TurnID: id, TaskID: "qa.answer", ProfileID: profile, Language: runtime.BaseLanguage, Policy: policy, Prompt: prompt}))
+	library := try.Value(answer.PrepareLibrary(ctx, op, runtime.LibraryRoot))
+	generated := try.Value(answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{TurnID: id, TaskID: "qa.answer", ProfileID: profile, Policy: policy, Memory: memory, Library: library, Question: question}))
 	text, citations := answer.FinalizeCitations(generated.Text, generated.Citations)
 	checked := try.Value(qaruntime.ValidateCitations(ctx, op, citations, runtime.BaseLanguage))
 	return text, checked, nil

@@ -34,7 +34,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 内存不足 4GB 的机器上，`--build` 同时编译多个服务会把 Go 编译器 OOM 杀掉，改为逐个构建后再启动：
 
 ```bash
-for s in portal public-site identity site-config content media model-gateway knowledge qa localization memory traffic-guard jobs analytics data-protection agent; do docker compose -f deploy/docker-compose.yml build "$s"; done
+for s in portal public-site identity site-config content media model-gateway qa localization memory traffic-guard jobs analytics data-protection agent; do docker compose -f deploy/docker-compose.yml build "$s"; done
 docker compose -f deploy/docker-compose.yml up -d
 ```
 

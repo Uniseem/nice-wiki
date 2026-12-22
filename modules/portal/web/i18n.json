@@ -1423,22 +1423,6 @@
     "id": "Perangkat yang masuk",
     "ar": "الأجهزة المسجّل دخولها"
   },
-  "知识索引": {
-    "zh-Hant": "知識索引",
-    "en": "Knowledge index",
-    "ja": "ナレッジインデックス",
-    "ko": "지식 색인",
-    "fr": "Index de connaissances",
-    "de": "Wissensindex",
-    "es": "Índice de conocimiento",
-    "pt": "Índice de conhecimento",
-    "ru": "Индекс знаний",
-    "it": "Indice della conoscenza",
-    "vi": "Chỉ mục tri thức",
-    "th": "ดัชนีความรู้",
-    "id": "Indeks pengetahuan",
-    "ar": "فهرس المعرفة"
-  },
   "确认密码": {
     "zh-Hant": "確認密碼",
     "en": "Confirm password",

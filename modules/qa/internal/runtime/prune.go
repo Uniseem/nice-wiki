@@ -31,7 +31,7 @@ func RedactConversation(tx *Transaction, id, state string) error {
 			return StorageError(err)
 		}
 	}
-	err := platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET state=?,summary='',summary_hash='',summary_until=0,version=version+1 WHERE conversation_id=?`, state, id)
+	err := platform.Exec(tx.Context, tx.Tx, `UPDATE conversations SET state=?,summary='',summary_hash='',summary_until=0,pi_session_json=NULL,version=version+1 WHERE conversation_id=?`, state, id)
 	return StorageError(err)
 }
 

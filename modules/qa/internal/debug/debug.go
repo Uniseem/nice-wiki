@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/piagent"
+	"nice-wiki/libs/platform/pisandbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
@@ -101,16 +101,14 @@ func runDebugTurn(ctx context.Context, op platform.OperationContext, record gen.
 func executeDebug(ctx context.Context, op platform.OperationContext, record gen.DebugTurn, input CreateDebugTurnInput, policy gen.TypesQaPolicy, emit func(gen.AnswerEvent)) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
-	guide := try.Value(answer.ReadAgentGuide(ctx, op, "", 0, 16000))
 	memory := qaruntime.ResolveMemory(ctx, op, "qa.answer", input.Language)
-	overview := qaruntime.ReadSiteOverview(ctx, op)
 	// 档位以模型接入里的任务分配为准（网关只接受与任务路线一致的档位），解析不到时才用请求里给的。
 	profile := input.ProfileId
 	if routed, err := qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"); err == nil {
 		profile = platform.Identifier(routed)
 	}
 	question := try.Value(answer.TranslateQuestion(ctx, op, input.Question))
-	prompt := try.Value(answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: memory, Materials: answer.Materials{Overview: overview, Evidence: "[]", Agent: true, Guide: guide.Content}, History: []gen.Message{}}))
+	library := try.Value(answer.PrepareLibrary(ctx, op, runtime.LibraryRoot))
 	runtime.OnModelEvent = func(event platform.StreamEvent) error {
 		if event.Event == platform.StreamDelta && event.Delta != "" {
 			text := event.Delta
@@ -120,15 +118,15 @@ func executeDebug(ctx context.Context, op platform.OperationContext, record gen.
 	}
 	ctx = qaruntime.WithRuntime(ctx, runtime)
 	generated := try.Value(answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{
-		TurnID: record.Turn.TurnId, TaskID: "qa.answer", ProfileID: string(profile), Language: input.Language, Policy: policy, Prompt: prompt,
-		OnToolRound: func(context.Context, platform.ModelOutput) error {
-			emit(gen.AnswerEvent{Event: "invalidate"})
-			return nil
+		TurnID: record.Turn.TurnId, TaskID: "qa.answer", ProfileID: string(profile), Policy: policy, Memory: memory, Library: library, Question: question,
+		OnModelDone: func(_ context.Context, _ int, output platform.ModelOutput) {
+			if len(output.ToolCalls) > 0 {
+				emit(gen.AnswerEvent{Event: "invalidate"})
+			}
 		},
-		OnToolDone: func(_ context.Context, _ platform.GatewayToolCall, tool piagent.ToolOutcome) error {
-			items := []string{tool.Title}
+		OnToolEnd: func(_ context.Context, tool pisandbox.ToolEvent) {
+			items := []string{tool.Name + " " + platform.Clip(tool.Arguments, 300)}
 			emit(gen.AnswerEvent{Event: "step", Step: &gen.AnswerStep{Key: gen.Search, Status: gen.AnswerStepStatusDone, Title: "查阅文档", Items: &items}})
-			return nil
 		},
 	}))
 	text, citations := answer.FinalizeCitations(generated.Text, generated.Citations)

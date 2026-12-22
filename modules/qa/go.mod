@@ -12,6 +12,7 @@ require (
 	github.com/sky-valley/pi v1.10.38 // indirect
 	github.com/ugorji/go/codec v1.2.11 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	golang.org/x/image v0.41.0 // indirect
 )
 
 require (

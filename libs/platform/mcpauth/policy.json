@@ -15,7 +15,6 @@
     "localization:listTranslationProgress",
     "localization:readTranslationUnits",
     "localization:readInterfaceCatalog",
-    "knowledge:listDocumentTrees",
     "qa:readQaPolicy"
   ],
   "write": [

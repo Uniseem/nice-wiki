@@ -1094,7 +1094,7 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "description": "手动alt优先；未填用knowledge生成图像描述且进入翻译",
+                  "description": "手动alt优先；未填时不自动生成",
                   "minLength": 0,
                   "maxLength": 4000
                 },
@@ -6003,7 +6003,6 @@
                   "media",
                   "public-site",
                   "model-gateway",
-                  "knowledge",
                   "qa",
                   "localization",
                   "memory",

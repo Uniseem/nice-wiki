@@ -13,7 +13,7 @@ const groups = [
   { value: 'manage_languages', label: t('管理语言'), description: t('添加、启用和停用语言') },
   { value: 'manage_resources', label: t('管理资源'), description: t('资源库与清理') },
   { value: 'manage_qa', label: t('问答管理'), description: t('问答策略、记录和精选缓存') },
-  { value: 'manage_ai', label: t('AI 与防滥用'), description: t('知识库索引、调试台、防滥用策略') },
+  { value: 'manage_ai', label: t('AI 与防滥用'), description: t('问答调试台、防滥用策略') },
   { value: 'manage_memory', label: t('长期记忆'), description: t('维护给 AI 的长期背景') },
   { value: 'manage_site', label: t('站点设置'), description: t('站名、首页、横幅和页脚') },
   { value: 'view_stats', label: t('查看统计'), description: t('访问统计与管理审计') },

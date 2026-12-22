@@ -4,7 +4,7 @@ nice-wiki 是可自托管的单站文档系统，支持多语言发布、主题�
 
 ## 从源码启动
 
-需要 Go 1.26+、Python 3、Node.js 20+ 和 pnpm 9（装好 Node.js 后运行 `corepack enable`）。Node.js 只用于构建前端，不进发布文件；首次构建要联网下载 PageIndex 用的 Python 运行时。
+需要 Go 1.26+、Python 3、Node.js 20+ 和 pnpm 9（装好 Node.js 后运行 `corepack enable`）。Python 只跑构建脚本，Node.js 只用于构建前端，都不进发布文件。AI 问答在 Linux 上依赖内核的 Landlock（5.13 起），把问答进程限制为只读文档目录。
 
 ```sh
 make single

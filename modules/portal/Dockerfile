@@ -13,7 +13,6 @@ COPY modules/identity/web/ modules/identity/web/
 COPY modules/media/web/ modules/media/web/
 COPY modules/localization/web/ modules/localization/web/
 COPY modules/model-gateway/web/ modules/model-gateway/web/
-COPY modules/knowledge/web/ modules/knowledge/web/
 COPY modules/memory/web/ modules/memory/web/
 COPY modules/qa/web/ modules/qa/web/
 COPY modules/traffic-guard/web/ modules/traffic-guard/web/

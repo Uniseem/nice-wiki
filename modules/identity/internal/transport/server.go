@@ -53,7 +53,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 			callers[id] = []string{"portal"}
 		}
 	}
-	callers["checkAuthorization"] = []string{"portal", "identity", "site-config", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics"}
+	callers["checkAuthorization"] = []string{"portal", "identity", "site-config", "content", "media", "public-site", "model-gateway", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics"}
 	maintenanceOperations := map[string]bool{
 		"checkAuthorization": true, "verifySessionCSRF": true,
 	}

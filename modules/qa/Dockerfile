@@ -7,9 +7,9 @@ WORKDIR /src/modules/qa
 RUN CGO_ENABLED=0 go build -trimpath -o /out/qa ./cmd/qa
 
 FROM alpine:3.20
-RUN adduser -D -u 10008 qa && mkdir -p /data/qa && chown 10008:10008 /data/qa
+RUN adduser -D -u 10007 qa && mkdir -p /data/qa && chown 10007:10007 /data/qa
 COPY --from=build /out/qa /usr/local/bin/qa
-USER 10008:10008
+USER 10007:10007
 EXPOSE 8107
 VOLUME ["/data/qa"]
 WORKDIR /config

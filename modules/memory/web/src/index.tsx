@@ -62,7 +62,7 @@ export default function MemoryPage() {
     <VStack gap={6}>
       <PageHeader
         title={t('长期记忆')}
-        description={t('写给 AI 的背景知识和要求，纯文本即可。所有使用中的记忆都会原样放进 AI 调用（问答、知识索引等）的最前面；修改不会调用模型。')}
+        description={t('写给 AI 的背景知识和要求，纯文本即可。所有使用中的记忆都会原样放进 AI 调用（问答、翻译等）的最前面；修改不会调用模型。')}
         actions={<Button icon={<Icon icon={Plus} />} label={t('新建记忆')} variant="primary" onClick={() => setEditing('new')} />}
       />
       <PageTabs

@@ -10,7 +10,6 @@
     "content.publish",
     "media.manage",
     "model.manage",
-    "knowledge.manage",
     "qa.manage",
     "localization.manage",
     "memory.manage",

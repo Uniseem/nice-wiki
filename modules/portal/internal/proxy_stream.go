@@ -257,7 +257,6 @@ func ForwardRequest(ctx context.Context, op platform.OperationContext, input For
 // StreamResponse 以io.Copy提供背压；浏览器断开时请求context取消并关闭上游。
 // adminCostClasses 是后台触发、会调用模型的路由及其可信费用类别。
 var adminCostClasses = map[string]string{
-	"knowledge:createBuild":          platform.CostClassBackground,
 	"localization:createTranslation": platform.CostClassBackground, "localization:requestInterfaceTranslation": platform.CostClassBackground,
 	"model-gateway:createConnectionProbe": platform.CostClassAdminProbe, "qa:createDebugTurn": platform.CostClassBackground,
 }

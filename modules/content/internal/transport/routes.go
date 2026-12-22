@@ -45,7 +45,7 @@ func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime
 	handlers := map[string]http.Handler{}
 	callers := map[string][]string{}
 	portal := []string{"portal"}
-	public := []string{"public-site", "knowledge", "qa", "localization", "site-config", "memory"}
+	public := []string{"public-site", "qa", "localization", "site-config", "memory"}
 	register := func(id string, allowed []string, noStore bool, run action) {
 		callers[id] = allowed
 		handlers[id] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +101,7 @@ func RegisterRoutes(app *Application, spec *openapi3.T, tree content.TreeRuntime
 		return queryAction(content.ResolvePublicPath)(r)
 	})
 	register("validatePublications", public, true, bodyAction(content.ValidatePublications, "发布校验参数无法转换"))
-	register("readPublishedRevision", []string{"public-site", "knowledge", "qa", "localization", "memory"}, true, func(r request) (any, error) {
+	register("readPublishedRevision", []string{"public-site", "qa", "localization", "memory"}, true, func(r request) (any, error) {
 		return queryAction(content.ReadPublishedRevision)(r)
 	})
 

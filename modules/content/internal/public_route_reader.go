@@ -173,7 +173,7 @@ func ValidatePublications(ctx context.Context, op platform.OperationContext, inp
 
 func publicationValidationCaller(service string) bool {
 	switch service {
-	case "public-site", "knowledge", "qa", "localization", "site-config", "memory":
+	case "public-site", "qa", "localization", "site-config", "memory":
 		return true
 	default:
 		return false
@@ -276,7 +276,7 @@ func ReadPublishedRevision(ctx context.Context, op platform.OperationContext, in
 
 func publishedRevisionCaller(service string) bool {
 	switch service {
-	case "public-site", "knowledge", "qa", "localization", "memory":
+	case "public-site", "qa", "localization", "memory":
 		return true
 	default:
 		return false

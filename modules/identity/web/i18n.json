@@ -591,21 +591,21 @@
     "id": "Status",
     "ar": "الحالة"
   },
-  "知识库索引、调试台、防滥用策略": {
-    "zh-Hant": "知識庫索引、偵錯台、防濫用策略",
-    "en": "Knowledge index, debug console, abuse protection policy",
-    "ja": "ナレッジインデックス、デバッグコンソール、不正利用対策ポリシー",
-    "ko": "지식 색인, 디버그 콘솔, 남용 방지 정책",
-    "fr": "Index de connaissances, console de débogage, politique anti-abus",
-    "de": "Wissensindex, Debug-Konsole, Missbrauchsschutz-Richtlinie",
-    "es": "Índice de conocimiento, consola de depuración, política contra abusos",
-    "pt": "Índice de conhecimento, console de depuração, política contra abuso",
-    "ru": "Индекс знаний, консоль отладки, правила защиты от злоупотреблений",
-    "it": "Indice della conoscenza, console di debug, criteri anti-abuso",
-    "vi": "Chỉ mục tri thức, bảng gỡ lỗi, chính sách chống lạm dụng",
-    "th": "ดัชนีความรู้ คอนโซลดีบัก นโยบายป้องกันการละเมิด",
-    "id": "Indeks pengetahuan, konsol debug, kebijakan penyalahgunaan",
-    "ar": "فهرس المعرفة ووحدة التصحيح وسياسة الحماية من الإساءة"
+  "问答调试台、防滥用策略": {
+    "zh-Hant": "問答偵錯台、防濫用策略",
+    "en": "Q&A debug console, abuse protection policy",
+    "ja": "Q&A デバッグコンソール、不正利用対策ポリシー",
+    "ko": "Q&A 디버그 콘솔, 남용 방지 정책",
+    "fr": "Console de débogage des questions-réponses, politique anti-abus",
+    "de": "Frage-Debug-Konsole, Missbrauchsschutz-Richtlinie",
+    "es": "Consola de depuración de preguntas, política contra abusos",
+    "pt": "Console de depuração de perguntas, política contra abuso",
+    "ru": "Консоль отладки ответов, правила защиты от злоупотреблений",
+    "it": "Console di debug delle domande, criteri anti-abuso",
+    "vi": "Bảng gỡ lỗi hỏi đáp, chính sách chống lạm dụng",
+    "th": "คอนโซลดีบักถามตอบ นโยบายป้องกันการละเมิด",
+    "id": "Konsol debug tanya jawab, kebijakan penyalahgunaan",
+    "ar": "وحدة تصحيح الأسئلة وسياسة الحماية من الإساءة"
   },
   "站名、首页、横幅和页脚": {
     "zh-Hant": "網站名稱、首頁、橫幅和頁尾",

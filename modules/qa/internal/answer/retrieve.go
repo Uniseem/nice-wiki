@@ -3,7 +3,6 @@ package answer
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -17,82 +16,6 @@ import (
 	qaruntime "nice-wiki/modules/qa/internal/runtime"
 )
 
-type RetrieveEvidenceInput struct {
-	TurnID     string            `json:"turnId"`
-	Normalized string            `json:"normalized"`
-	Policy     gen.TypesQaPolicy `json:"policy"`
-	Language   string            `json:"language"`
-}
-type RetrieveEvidenceResult struct {
-	Citations    []gen.Citation `json:"citations"`
-	EvidenceText string         `json:"evidenceText"`
-	Truncated    bool           `json:"truncated"`
-}
-
-// RetrieveEvidence 在知识库的 PageIndex 章节树里按关键词检索，每个命中章节给一条引用（锚到章节第一个块）和一段摘录材料。
-func RetrieveEvidence(ctx context.Context, op platform.OperationContext, input RetrieveEvidenceInput) (_ RetrieveEvidenceResult, caught error) {
-	defer try.Return(&caught)
-	runtime := try.Value(qaruntime.FromContext(ctx))
-	try.RejectIf(runtime.Knowledge == nil, platform.CodeDependencyUnavailable, false, "知识检索权威未装配")
-	raw := try.Value(runtime.Knowledge.SearchDocuments(qaruntime.ServiceReadContext(ctx, op), map[string]any{"query": input.Normalized, "limit": 8}))
-	var response struct {
-		Hits []struct {
-			DocumentID string                   `json:"documentId"`
-			Reference  gen.PublishedRevisionRef `json:"reference"`
-			NodeID     string                   `json:"nodeId"`
-			Section    string                   `json:"section"`
-			Excerpt    string                   `json:"excerpt"`
-			Blocks     []struct {
-				BlockID string `json:"blockId"`
-			} `json:"blocks"`
-		} `json:"hits"`
-	}
-	try.Check(qaruntime.DecodeResponse(runtime, "KnowledgeSearchDocumentsResult", raw, &response))
-	type material struct {
-		CitationID string `json:"citationId"`
-		Text       string `json:"text"`
-	}
-	result := RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
-	materials := []material{}
-	documents := map[string]qaruntime.PublishedDocument{}
-	budget := min(16000, input.Policy.MaximumContextTokens*3)
-	for _, hit := range response.Hits {
-		document, cached := documents[hit.Reference.PublishedRevisionId]
-		if !cached {
-			read, err := qaruntime.ReadPublishedDocument(ctx, op, hit.Reference)
-			if err != nil {
-				continue // 文档已撤回或换了修订，章节树稍后会同步
-			}
-			document, documents[hit.Reference.PublishedRevisionId] = read, read
-		}
-		blockID := ""
-		for _, block := range hit.Blocks {
-			if _, ok := document.Blocks[block.BlockID]; ok {
-				blockID = block.BlockID
-				break
-			}
-		}
-		text := hit.Section + "\n" + hit.Excerpt
-		if blockID == "" || utf8.RuneCountInString(text) > budget {
-			result.Truncated = result.Truncated || blockID != ""
-			continue
-		}
-		budget -= utf8.RuneCountInString(text)
-		citationID := "citation." + platform.HashBytes([]byte(input.TurnID+":"+hit.Reference.PublishedRevisionId+":"+hit.NodeID))
-		citation := gen.Citation{CitationId: citationID, Document: hit.Reference, Block: gen.BlockRef{Document: hit.Reference, BlockId: blockID, BlockHash: document.Blocks[blockID]},
-			ChunkId: "section." + platform.HashBytes([]byte(hit.Reference.PublishedRevisionId+":"+hit.NodeID)), ExcerptHash: platform.HashBytes([]byte(text)), Title: document.Metadata.Title, VisibilityRevision: document.VisibilityRevision}
-		checked, err := qaruntime.ValidateCitations(ctx, op, []gen.Citation{citation}, input.Language)
-		if err != nil || len(checked) == 0 {
-			continue
-		}
-		result.Citations = append(result.Citations, checked[0])
-		materials = append(materials, material{citationID, text})
-	}
-	encoded, _ := json.Marshal(materials)
-	result.EvidenceText = string(encoded)
-	return result, nil
-}
-
 type SearchDocumentsInput = gen.SearchDocumentsInput
 type SearchDocumentsResult = gen.SearchDocumentsResult
 
@@ -103,8 +26,8 @@ type searchHit = struct {
 	Title   string `json:"title"`
 }
 
-// SearchDocuments 是访客全文搜索（⌘K 里按回车）：消费一次 qa.ask 准入，在知识库的 PageIndex 章节树里做关键词检索，
-// 返回命中章节的标题、带段落锚点的访客语言链接和节选；章节树还没建好时直接按公开正文块检索。
+// SearchDocuments 是访客全文搜索（⌘K 里按回车）：消费一次 qa.ask 准入，在已发布正文块里做关键词检索，
+// 返回命中段落的标题、带段落锚点的访客语言链接和节选。
 // 节选是基准语言原文，访客语言不是基准语言时不返回节选，免得页面里混进另一种语言。结束时释放准入的并发占位。
 // 搜索是只读的，不做幂等回执：客户端重试时换新的幂等键，入口会领新的准入。
 func SearchDocuments(ctx context.Context, op platform.OperationContext, input SearchDocumentsInput) (result SearchDocumentsResult, caught error) {
@@ -146,39 +69,10 @@ func SearchDocuments(ctx context.Context, op platform.OperationContext, input Se
 	runtime.SetPermit(validated.Permit)
 	ctx = qaruntime.WithRuntime(ctx, runtime)
 	canonical := try.Value(normalize.NormalizeQuestion(ctx, op, normalize.NormalizeQuestionInput{Question: query, Language: runtime.BaseLanguage}))
-	found, retrieveErr := RetrieveEvidence(ctx, op, RetrieveEvidenceInput{TurnID: "search." + op.RootOperationID, Normalized: canonical.Normalized, Policy: policy, Language: input.Language})
-	if retrieveErr != nil {
-		var problem *platform.Error
-		if !errors.As(retrieveErr, &problem) || problem.Code != platform.CodeDependencyUnavailable {
-			return result, retrieveErr
-		}
-		return searchPublishedBlocks(ctx, op, runtime, canonical.Normalized, input.Language)
-	}
-	if len(found.Citations) == 0 {
-		if fallback, fallbackErr := searchPublishedBlocks(ctx, op, runtime, canonical.Normalized, input.Language); fallbackErr == nil && len(fallback.Results) > 0 {
-			return fallback, nil
-		}
-	}
-	var materials []struct {
-		CitationID string `json:"citationId"`
-		Text       string `json:"text"`
-	}
-	_ = json.Unmarshal([]byte(found.EvidenceText), &materials)
-	texts := make(map[string]string, len(materials))
-	for _, material := range materials {
-		texts[material.CitationID] = material.Text
-	}
-	for _, citation := range found.Citations {
-		excerpt := ""
-		if input.Language == runtime.BaseLanguage {
-			excerpt = clipExcerpt(texts[citation.CitationId], 240)
-		}
-		result.Results = append(result.Results, searchHit{excerpt, citation.Href, citation.Title})
-	}
-	return result, nil
+	return searchPublishedBlocks(ctx, op, runtime, canonical.Normalized, input.Language)
 }
 
-// searchPublishedBlocks 在章节树尚未建好时，直接按权威公开正文块做关键词检索并校验访客语言锚点。
+// searchPublishedBlocks 按权威公开正文块做关键词检索并校验访客语言锚点。
 func searchPublishedBlocks(ctx context.Context, op platform.OperationContext, runtime qaruntime.Runtime, query, language string) (_ SearchDocumentsResult, caught error) {
 	defer try.Return(&caught)
 	result := SearchDocumentsResult{Results: []searchHit{}}

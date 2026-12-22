@@ -52,13 +52,6 @@
       "root": "modules/model-gateway"
     },
     {
-      "id": "M08",
-      "slug": "knowledge",
-      "name": "索引检索",
-      "scope": "入库、描述、全文/向量检索与重排",
-      "root": "modules/knowledge"
-    },
-    {
       "id": "M09",
       "slug": "qa",
       "name": "问答与缓存",

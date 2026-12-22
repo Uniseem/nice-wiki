@@ -7,9 +7,9 @@ WORKDIR /src/modules/traffic-guard
 RUN CGO_ENABLED=0 go build -trimpath -o /out/traffic-guard ./cmd/traffic-guard
 
 FROM alpine:3.20
-RUN adduser -D -u 10011 traffic-guard && mkdir -p /data/traffic-guard && chown 10011:10011 /data/traffic-guard
+RUN adduser -D -u 10010 traffic-guard && mkdir -p /data/traffic-guard && chown 10010:10010 /data/traffic-guard
 COPY --from=build /out/traffic-guard /usr/local/bin/traffic-guard
-USER 10011:10011
+USER 10010:10010
 EXPOSE 8110
 VOLUME ["/data/traffic-guard"]
 WORKDIR /config

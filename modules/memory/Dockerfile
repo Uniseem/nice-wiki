@@ -7,9 +7,9 @@ WORKDIR /src/modules/memory
 RUN CGO_ENABLED=0 go build -trimpath -o /out/memory ./cmd/memory
 
 FROM alpine:3.20
-RUN adduser -D -u 10010 memory && mkdir -p /data/memory && chown 10010:10010 /data/memory
+RUN adduser -D -u 10009 memory && mkdir -p /data/memory && chown 10009:10009 /data/memory
 COPY --from=build /out/memory /usr/local/bin/memory
-USER 10010:10010
+USER 10009:10009
 EXPOSE 8109
 VOLUME ["/data/memory"]
 WORKDIR /config

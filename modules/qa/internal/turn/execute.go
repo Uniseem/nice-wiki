@@ -16,7 +16,7 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/maintenance"
 	"nice-wiki/libs/platform/outbox"
-	"nice-wiki/libs/platform/piagent"
+	"nice-wiki/libs/platform/pisandbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/answer"
 	"nice-wiki/modules/qa/internal/gen"
@@ -134,41 +134,22 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 		profile = routed
 	}
 	step(gen.Understand, gen.AnswerStepStatusRunning, "理解问题", "", nil)
-	step(gen.Search, gen.AnswerStepStatusRunning, "阅读全站指南", "", nil)
-	if currentDocument != "" {
-		step(gen.Page, gen.AnswerStepStatusRunning, "阅读当前页面", "", nil)
-	}
-	var question, pageTitle, siteOverview string
-	var guide answer.AgentToolResult
-	var conversation history.Conversation
-	page := answer.RetrieveEvidenceResult{Citations: []gen.Citation{}, EvidenceText: "[]"}
+	var question string
+	var library *answer.Library
+	var session json.RawMessage
 	prepare := []func(context.Context) error{
-		func(work context.Context) error {
-			var err error
+		func(work context.Context) (err error) {
 			question, err = answer.TranslateQuestion(work, op, record.Question)
 			return err
 		},
-		func(work context.Context) error {
-			guideBytes := 16000
-			if window, err := qaruntime.ResolveTaskWindow(work, op, task); err == nil && window > 0 {
-				guideBytes = min(guideBytes, max(4096, window/5))
-			}
-			guide, _ = answer.ReadAgentGuide(work, op, "", 0, guideBytes)
-			siteOverview = qaruntime.ReadSiteOverview(work, op)
-			var err error
-			conversation, err = history.LoadConversation(work, op, record.Turn.ConversationId, turnID, guide.Version)
+		func(work context.Context) (err error) {
+			library, err = answer.PrepareLibrary(work, op, runtime.LibraryRoot)
 			return err
 		},
-	}
-	if currentDocument != "" {
-		prepare = append(prepare, func(work context.Context) error {
-			budget := materialBudget(work, op, resolved.Policy, task)
-			read, title, err := answer.ReadCurrentPage(work, op, answer.ReadDocumentsInput{TurnID: turnID, DocumentIDs: []string{currentDocument}, Language: record.Language, MaximumTokens: budget})
-			if err == nil {
-				page, pageTitle = read, title
-			}
-			return nil
-		})
+		func(work context.Context) (err error) {
+			session, err = history.LoadSession(work, op, record.Turn.ConversationId)
+			return err
+		},
 	}
 	if err := platform.RunParallel(ctx, len(prepare), len(prepare), func(work context.Context, index int) error {
 		return prepare[index](work)
@@ -176,80 +157,39 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 		return err
 	}
 	step(gen.Understand, gen.AnswerStepStatusDone, "理解问题", "", nil)
-	if currentDocument != "" {
-		if pageTitle != "" {
-			step(gen.Page, gen.AnswerStepStatusDone, "阅读当前页面", "", []string{pageTitle})
-		} else {
-			step(gen.Page, gen.AnswerStepStatusSkipped, "阅读当前页面", "", nil)
-		}
-	}
-	if guide.Content != "" {
-		step(gen.Search, gen.AnswerStepStatusDone, "阅读全站指南", "", []string{guide.Title})
-	} else {
-		step(gen.Search, gen.AnswerStepStatusSkipped, "阅读全站指南", "", nil)
-	}
 	if _, err := takeState(ctx, op, turnID, lease, "generating"); err != nil {
 		return err
 	}
-	materials := answer.Materials{Overview: siteOverview, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}
-	prompt, err := answerPrompt(ctx, op, question, resolved, materials, conversation)
-	if err != nil {
-		return err
-	}
-	// 自动压缩（照 pi）：整段上下文估算超过“回答模型窗口减预留”时，把较早的轮次写成摘要再重建提示。
-	// 摘要失败就照旧带原样历史，超出窗口的部分仍由 pi 循环从最早的轮次丢起。
-	if model, err := qaruntime.ResolveTaskModel(ctx, op, task); err == nil && resolved.Policy.CompactionEnabled && len(conversation.Messages) > 0 &&
-		piagent.ShouldCompact(piagent.EstimateTokens(prompt.Messages), model.ContextWindow) {
-		progress.emit(ctx, "compact", gen.AnswerStep{Key: gen.Understand, Status: gen.AnswerStepStatusRunning, Title: "压缩早期对话"})
-		compacted, err := history.Compact(ctx, op, conversation, task, profile, piagent.KeepRecent(model.ContextWindow))
-		status := gen.AnswerStepStatusDone
-		if err != nil {
-			status = gen.AnswerStepStatusSkipped
-		} else if compacted.SummaryUntil != conversation.SummaryUntil {
-			conversation = compacted
-			if prompt, err = answerPrompt(ctx, op, question, resolved, materials, conversation); err != nil {
-				return err
-			}
-		}
-		progress.emit(ctx, "compact", gen.AnswerStep{Key: gen.Understand, Status: status, Title: "压缩早期对话"})
-	}
-	// 保留原有问题快照字段；原生工具历史在独立列保存，后续轮次先复核来源再重放。
-	if err := saveModelText(ctx, op, turnID, prompt.Messages[len(prompt.Messages)-1].Content); err != nil {
+	if err := saveModelText(ctx, op, turnID, question); err != nil {
 		return err
 	}
 	generated, err := answer.GenerateAgentAnswer(ctx, op, answer.AgentAnswerInput{
-		TurnID: turnID, TaskID: task, ProfileID: profile, Language: record.Language, Policy: resolved.Policy, Prompt: prompt,
-		Citations: append(page.Citations, conversation.AgentCitations()...),
-		OnModelStart: func(ctx context.Context, round int) error {
-			progress.model(ctx, round, nil)
-			return nil
-		},
-		OnModelDone: func(ctx context.Context, round int, output platform.ModelOutput) error {
+		TurnID: turnID, TaskID: task, ProfileID: profile, Policy: resolved.Policy, Memory: resolved.Memory,
+		Library: library, Session: session, Question: question, CurrentPage: currentDocument,
+		OnModelStart: func(ctx context.Context, round int) { progress.model(ctx, round, nil) },
+		OnModelDone: func(ctx context.Context, round int, output platform.ModelOutput) {
 			progress.model(ctx, round, &output)
-			return nil
-		},
-		OnToolRound: func(ctx context.Context, output platform.ModelOutput) error {
-			if output.Text != nil && *output.Text != "" {
-				_, err := stream.AppendAnswerEvent(ctx, op, stream.AppendAnswerEventInput{TurnID: turnID, LeaseID: lease, Event: gen.AnswerEvent{Event: "invalidate"}})
-				return err
+			// 带工具调用的回合里流出的文字是过程说明，不是最终答案，作废掉。
+			if len(output.ToolCalls) > 0 && output.Text != nil && *output.Text != "" {
+				_, _ = stream.AppendAnswerEvent(ctx, op, stream.AppendAnswerEventInput{TurnID: turnID, LeaseID: lease, Event: gen.AnswerEvent{Event: "invalidate"}})
 			}
-			return nil
 		},
-		OnToolStart: func(ctx context.Context, call platform.GatewayToolCall) error {
-			progress.tool(ctx, call, nil)
-			return nil
+		OnCompact: func(ctx context.Context, done bool) {
+			status := gen.AnswerStepStatusRunning
+			if done {
+				status = gen.AnswerStepStatusDone
+			}
+			progress.emit(ctx, "compact", gen.AnswerStep{Key: gen.Understand, Status: status, Title: "压缩早期对话"})
 		},
-		OnToolDone: func(ctx context.Context, call platform.GatewayToolCall, result piagent.ToolOutcome) error {
-			progress.tool(ctx, call, &result)
-			return nil
-		},
+		OnToolStart: func(ctx context.Context, tool pisandbox.ToolEvent) { progress.tool(ctx, tool, false) },
+		OnToolEnd:   func(ctx context.Context, tool pisandbox.ToolEvent) { progress.tool(ctx, tool, true) },
 	})
 	if err != nil {
 		return err
 	}
 	step(gen.Answer, gen.AnswerStepStatusRunning, "整理引用", "", nil)
 	text, citations := answer.FinalizeCitations(generated.Text, generated.Citations)
-	if err := history.SaveAgentTurn(ctx, op, turnID, history.AgentTurn{Messages: generated.Messages, Citations: generated.Citations, GuideVersion: guide.Version}); err != nil {
+	if err := history.SaveSession(ctx, op, record.Turn.ConversationId, generated.Session); err != nil {
 		return err
 	}
 	if err := saveAgentCounters(ctx, op, turnID, lease, generated.Rounds, generated.ToolCalls); err != nil {
@@ -365,41 +305,13 @@ func takeState(ctx context.Context, op platform.OperationContext, turnID, lease,
 	return record, tx.Commit()
 }
 
-// answerPrompt 带上会话摘要和摘要之后的原样历史；仍超出模型窗口时 pi 循环从最早的轮次丢起。
-func answerPrompt(ctx context.Context, op platform.OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
-	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, Summary: conversation.Summary, GatewayHistory: conversation.ForGateway()})
-}
-
-// saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。
+// saveModelText 保留本轮交给模型的问题（译成基准语言后的文字）。
 func saveModelText(ctx context.Context, op platform.OperationContext, turnID, text string) (caught error) {
 	defer try.Return(&caught)
 	tx := try.Value(qaruntime.BeginWrite(ctx, op))
 	defer tx.Close()
 	try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE messages SET model_text=? WHERE message_id=?`, text, "question."+turnID), qaruntime.StorageError)
 	return tx.Commit()
-}
-
-// citedTitles 是命中片段所在文档的标题（去重、保持顺序，最多 8 个），给访客看检索到了什么。
-func citedTitles(citations []gen.Citation) []string {
-	seen := map[string]bool{}
-	titles := []string{}
-	for _, citation := range citations {
-		if citation.Title == "" || seen[citation.Title] || len(titles) >= 8 {
-			continue
-		}
-		seen[citation.Title] = true
-		titles = append(titles, platform.Clip(citation.Title, 300))
-	}
-	return titles
-}
-
-// materialBudget 仅分配当前页预读份额，不缩小 Agent 的完整上下文窗口。
-func materialBudget(ctx context.Context, op platform.OperationContext, policy gen.TypesQaPolicy, task string) int {
-	window, err := qaruntime.ResolveTaskWindow(ctx, op, task)
-	if err != nil {
-		return 4096
-	}
-	return max(1, (window-policy.MaximumOutputTokens)/4)
 }
 
 // FailInterruptedTurns 收尾上次进程留下的未终止轮次：执行它们的协程已随进程退出，落 failed 并释放准入，同会话才能继续提问。

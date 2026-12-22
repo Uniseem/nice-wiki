@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"nice-wiki/libs/platform"
-	"nice-wiki/libs/platform/piagent"
+	"nice-wiki/libs/platform/pisandbox"
 	"nice-wiki/libs/platform/try"
 	"nice-wiki/modules/qa/internal/admission"
 	"nice-wiki/modules/qa/internal/gen"
@@ -305,73 +305,41 @@ func (p *turnProgress) model(ctx context.Context, round int, output *platform.Mo
 	p.emit(ctx, "model."+strconv.Itoa(round), value)
 }
 
-func (p *turnProgress) tool(ctx context.Context, call platform.GatewayToolCall, result *piagent.ToolOutcome) {
-	name := gen.AnswerStepTool(call.Name)
+// tool 把 pi 的一次工具调用写成访客可见的步骤：搜索显示搜索词，读文件显示文件名，失败显示原因。
+func (p *turnProgress) tool(ctx context.Context, tool pisandbox.ToolEvent, done bool) {
+	name := gen.AnswerStepTool(tool.Name)
 	value := gen.AnswerStep{Key: gen.Search, Status: gen.AnswerStepStatusRunning, Tool: &name, Round: &p.round}
 	var arguments struct {
-		Query       string `json:"query"`
-		Offset      int    `json:"offset"`
-		OutlineOnly bool   `json:"outlineOnly"`
+		Path    string `json:"path"`
+		Pattern string `json:"pattern"`
 	}
-	_ = json.Unmarshal([]byte(call.Arguments), &arguments)
-	switch call.Name {
-	case "search_documents":
-		value.Title = "搜索文档"
-		if arguments.Query != "" {
-			query := platform.Clip(arguments.Query, 500)
-			value.Query = &query
-		}
-	case "read_document":
-		value.Title = "阅读文档"
-		if arguments.OutlineOnly {
-			value.Title = "浏览文章章节"
-		} else if arguments.Offset > 0 {
-			value.Offset = &arguments.Offset
-			value.Title = "继续阅读"
+	_ = json.Unmarshal([]byte(tool.Arguments), &arguments)
+	target := ""
+	switch tool.Name {
+	case "grep":
+		value.Title, target = "搜索文档", arguments.Pattern
+	case "find":
+		value.Title, target = "查找文档", arguments.Pattern
+	case "ls":
+		value.Title, target = "浏览目录", arguments.Path
+	default:
+		value.Title, target = "阅读文档", arguments.Path
+	}
+	if target != "" {
+		target = platform.Clip(target, 500)
+		if tool.Name == "grep" || tool.Name == "find" {
+			value.Query = &target
 		} else {
-			value.Offset = &arguments.Offset
+			value.Items = &[]string{target}
 		}
 	}
-	if result != nil {
+	if done {
 		value.Status = gen.AnswerStepStatusDone
-		var returned struct {
-			Offset    *int           `json:"offset"`
-			Next      *int           `json:"nextOffset"`
-			Total     *int           `json:"totalCharacters"`
-			Citations []gen.Citation `json:"citations"`
-			Matches   []struct {
-				Title string `json:"title"`
-			} `json:"matches"`
-			Error   string `json:"error"`
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal([]byte(result.Content), &returned)
-		if result.Failed || returned.Error != "" {
+		if tool.Failed {
 			value.Status = gen.AnswerStepStatus("failed")
-			if returned.Error == "TOOL_LIMIT" {
-				value.Status = gen.AnswerStepStatusSkipped
-			}
-			if returned.Message != "" {
-				value.Detail = &returned.Message
-			}
-		} else {
-			value.NextOffset, value.TotalCharacters = returned.Next, returned.Total
-			if returned.Offset != nil {
-				value.Offset = returned.Offset
-			}
-		}
-		items := citedTitles(returned.Citations)
-		for _, match := range returned.Matches {
-			if match.Title != "" && len(items) < 8 {
-				items = append(items, match.Title)
-			}
-		}
-		if len(items) == 0 && result.Title != "" && call.Name == "read_document" {
-			items = []string{result.Title}
-		}
-		if len(items) > 0 {
-			value.Items = &items
+			detail := platform.Clip(tool.Content, 500)
+			value.Detail = &detail
 		}
 	}
-	p.emit(ctx, "tool."+platform.HashBytes([]byte(call.ID)), value)
+	p.emit(ctx, "tool."+platform.HashBytes([]byte(tool.ID)), value)
 }

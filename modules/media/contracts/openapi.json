@@ -780,8 +780,7 @@
           "content",
           "site-config",
           "public-site",
-          "localization",
-          "knowledge"
+          "localization"
         ]
       },
       "post": {
@@ -863,8 +862,7 @@
           "content",
           "site-config",
           "public-site",
-          "localization",
-          "knowledge"
+          "localization"
         ],
         "requestBody": {
           "required": true,
@@ -968,8 +966,7 @@
           "content",
           "site-config",
           "public-site",
-          "localization",
-          "knowledge"
+          "localization"
         ]
       }
     },
@@ -1063,8 +1060,7 @@
           "content",
           "site-config",
           "public-site",
-          "localization",
-          "knowledge"
+          "localization"
         ],
         "requestBody": {
           "required": true,
@@ -1699,8 +1695,7 @@
           "content",
           "site-config",
           "public-site",
-          "localization",
-          "knowledge"
+          "localization"
         ]
       }
     },

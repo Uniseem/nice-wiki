@@ -47,11 +47,6 @@
       "env": "NW_DEP_MODEL_GATEWAY"
     },
     {
-      "module": "knowledge",
-      "endpoint": "http://knowledge:8106",
-      "env": "NW_DEP_KNOWLEDGE"
-    },
-    {
       "module": "qa",
       "endpoint": "http://qa:8107",
       "env": "NW_DEP_QA"

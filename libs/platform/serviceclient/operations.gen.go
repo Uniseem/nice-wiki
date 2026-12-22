@@ -186,38 +186,6 @@ func (c *JobsClient) SubscribeEvents(ctx context.Context, lastEventId string, qu
 	return c.client.Events(ctx, http.MethodGet, WithQuery("/v1/events:subscribe", query), lastEventId)
 }
 
-// KnowledgeClient 调用knowledge服务（自动附服务断言）。
-type KnowledgeClient struct{ client *Client }
-
-func NewKnowledgeClient(baseURL, issuer string, key platform.SigningKey) *KnowledgeClient {
-	return &KnowledgeClient{New("knowledge", baseURL, issuer, key)}
-}
-
-// ReadDocumentIndex POST /v1/document-index:read（knowledge:readDocumentIndex）。
-func (c *KnowledgeClient) ReadDocumentIndex(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/document-index:read", body, "")
-}
-
-// ReadDocumentTree POST /v1/document-tree:read（knowledge:readDocumentTree）。
-func (c *KnowledgeClient) ReadDocumentTree(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/document-tree:read", body, "")
-}
-
-// ReadJobRecovery POST /v1/jobs/{jobId}/recovery（knowledge:readJobRecovery）。
-func (c *KnowledgeClient) ReadJobRecovery(ctx context.Context, jobId string, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/jobs/"+url.PathEscape(jobId)+"/recovery", body, "")
-}
-
-// ReadSiteOverview POST /v1/site-overview:read（knowledge:readSiteOverview）。
-func (c *KnowledgeClient) ReadSiteOverview(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/site-overview:read", body, "")
-}
-
-// SearchDocuments POST /v1/searches（knowledge:searchDocuments）。
-func (c *KnowledgeClient) SearchDocuments(ctx context.Context, body any) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodPost, "/v1/searches", body, "")
-}
-
 // LocalizationClient 调用localization服务（自动附服务断言）。
 type LocalizationClient struct{ client *Client }
 

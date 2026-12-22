@@ -28,7 +28,7 @@ type ReadAssetResult = gen.ReadAssetResult
 // ReadAsset 只读当前真实ready元数据；指定版本不存在时不构造历史。
 func ReadAsset(ctx context.Context, op platform.OperationContext, input ReadAssetInput) (_ ReadAssetResult, caught error) {
 	defer try.Return(&caught)
-	service := op.Actor.Kind == "service" && slices.Contains([]string{"content", "site-config", "public-site", "localization", "knowledge", "model-gateway"}, op.CallerService)
+	service := op.Actor.Kind == "service" && slices.Contains([]string{"content", "site-config", "public-site", "localization", "model-gateway"}, op.CallerService)
 	try.RejectIf(!service && (op.Actor.Kind != "admin" || op.Actor.SessionID == "" || (!slices.Contains(op.Actor.Grants, "media.read") && !slices.Contains(op.Actor.Grants, "media.upload") && !slices.Contains(op.Actor.Grants, "media.manage") && !slices.Contains(op.Actor.Grants, "superadmin"))), platform.CodeForbidden, false, "没有读取资源元数据的权限")
 	s, ok := currentBlobStore().(*localBlobStore)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "媒体私有存储未装配")
@@ -64,7 +64,7 @@ func openAssetBytes(r *http.Request, op platform.OperationContext, assetID Ident
 	try.Detail(err, mapMediaDBError, "读取资源失败")
 	admin := op.Actor.Kind == "admin" && op.Actor.SessionID != "" && (slices.Contains(op.Actor.Grants, "media.read") || slices.Contains(op.Actor.Grants, "superadmin"))
 	// 知识库与模型网关以服务身份读取已发布资源：按版本核对，不需要公开地址里的 sha。
-	service := op.Actor.Kind == "service" && (op.CallerService == "knowledge" || op.CallerService == "model-gateway")
+	service := op.Actor.Kind == "service" && (op.CallerService == "model-gateway")
 	if !admin {
 		if service {
 			if wanted := r.URL.Query().Get("version"); wanted != "" && wanted != strconv.Itoa(version) {

@@ -35,12 +35,9 @@ func ReadQueueSiteID(ctx context.Context, client *serviceclient.SiteConfigClient
 func NewOwnerRecoveryChecker(config platform.ServiceConfig, key platform.SigningKey, siteID jobs.SiteIDProvider) (_ jobs.OwnerRecoveryChecker, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(siteID == nil, platform.CodeDependencyUnavailable, true, "站点身份按需读取器尚未装配")
-	validate := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "KnowledgeOwnerRecoveryResult"))
+	validate := try.Value(apivalidate.NewPayloadValidator([]byte(gen.PayloadValidationSpec), "OwnerRecoveryResult"))
 	// 各任务所属服务提供同一形状的恢复证明接口（结果都是公共 OwnerRecoveryResult）。
 	owners := map[string]func(context.Context, string, any) (json.RawMessage, error){}
-	if url := config.Dependencies["knowledge"]; url != "" {
-		owners["knowledge"] = serviceclient.NewKnowledgeClient(url, ModuleSlug, key).ReadJobRecovery
-	}
 	if url := config.Dependencies["analytics"]; url != "" {
 		owners["analytics"] = serviceclient.NewAnalyticsClient(url, ModuleSlug, key).ReadJobRecovery
 	}

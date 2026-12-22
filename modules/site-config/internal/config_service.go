@@ -92,7 +92,7 @@ func authorizeConfigWrite(op platform.OperationContext) error {
 
 func authorizeConfigRead(op platform.OperationContext, object bool) error {
 	if op.Actor.Kind == "service" {
-		allowed := []string{"portal", "public-site", "content", "media", "localization", "identity", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"}
+		allowed := []string{"portal", "public-site", "content", "media", "localization", "identity", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"}
 		if object {
 			allowed = []string{"public-site"}
 		}

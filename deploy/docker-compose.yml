@@ -133,22 +133,6 @@ services:
       - model-gateway-data:/data/model-gateway
       - ./secrets/model-gateway/master-key:/run/secrets/master-key:ro
 
-  knowledge:
-    build:
-      context: ..
-      dockerfile: modules/knowledge/Dockerfile
-    image: nice-wiki/knowledge:${NW_VERSION:-dev}
-    restart: unless-stopped
-    networks: [internal]
-    environment:
-      GOMEMLIMIT: ${GOMEMLIMIT:-256MiB}
-    volumes:
-      - ./config/knowledge.json:/config/knowledge.json:ro
-      - ./secrets/knowledge/signing-key.json:/run/secrets/signing-key.json:ro
-      - ./secrets/knowledge/signing.pem:/run/secrets/signing.pem:ro
-      - ./config/trust-anchors.json:/run/secrets/trust-anchors.json:ro
-      - knowledge-data:/data/knowledge
-
   qa:
     build:
       context: ..
@@ -270,7 +254,6 @@ volumes:
   content-data:
   media-data:
   model-gateway-data:
-  knowledge-data:
   qa-data:
   localization-data:
   memory-data:

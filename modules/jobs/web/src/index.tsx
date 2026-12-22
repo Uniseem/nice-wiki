@@ -16,10 +16,9 @@ const states: Record<string, { label: string; tone: 'default' | 'accent' | 'succ
   queued: { label: t('排队中'), tone: 'default' }, leased: { label: t('已领取'), tone: 'accent' }, running: { label: t('运行中'), tone: 'accent' }, 'retry-wait': { label: t('等待重试'), tone: 'warning' },
   'dead-letter': { label: t('死信'), tone: 'danger' }, 'cancel-requested': { label: t('取消中'), tone: 'warning' }, cancelled: { label: t('已取消'), tone: 'default' }, succeeded: { label: t('成功'), tone: 'success' }, orphan: { label: t('无主'), tone: 'warning' },
 };
-const categories = [{ value: 'all', label: t('全部') }, { value: 'knowledge', label: t('知识索引') }, { value: 'analytics', label: t('统计') }];
+const categories = [{ value: 'all', label: t('全部') }, { value: 'analytics', label: t('统计') }];
 const jobNames: Record<string, string> = {
   'analytics.aggregate-daily': t('按天统计'), 'analytics.aggregate-hourly': t('按小时统计'),
-  'knowledge.build': t('建立知识索引'), 'knowledge.extract': t('附件提取'),
 };
 function JobContext({ job }: { job: Job }) { return <span className="block text-xs text-muted">{job.trigger === 'language-added' ? t('新增语言：{0}', findSiteLanguage(job.targetLanguage ?? '')?.native ?? job.targetLanguage ?? '') : job.trigger === 'schedule' ? t('定时调度') : job.trigger || '—'}{job.createdAt && <time className="ms-2">{fmtDateTime(job.createdAt)}</time>}</span>; }
 

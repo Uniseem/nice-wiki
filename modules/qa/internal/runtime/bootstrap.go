@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -25,14 +24,15 @@ import (
 )
 
 type Runtime struct {
-	DB                     *sql.DB
+	DB *sql.DB
+	// LibraryRoot 是导出给 pi 读的已发布文档目录的上级目录。
+	LibraryRoot            string
 	WriteWindow            platform.WriteWindowConfig
 	SigningKey             platform.SigningKey
 	SiteConfig             *serviceclient.SiteConfigClient
 	Guard                  *serviceclient.TrafficGuardClient
 	Content                *serviceclient.ContentClient
 	PublicSite             *serviceclient.PublicSiteClient
-	Knowledge              *serviceclient.KnowledgeClient
 	Memory                 *serviceclient.MemoryClient
 	Localization           *serviceclient.LocalizationClient
 	Models                 *serviceclient.ModelGatewayClient
@@ -79,8 +79,7 @@ func NewRuntime(runtime Runtime) (_ Runtime, caught error) {
 		"QaPolicy", "QaCacheEntry", "QaTurn", "QaCitations",
 		"GuardValidatePermitResult", "GuardConsumeAdmissionResult", "GuardReleasePermitResult", "GuardRenewPermitResult",
 		"SiteConfigReadSiteConfigResult", "ContentValidatePublicationsResult", "ContentReadPublishedRevisionResult", "ContentReadPublicTreeResult",
-		"KnowledgeSearchDocumentsResult", "KnowledgeReadDocumentTreeResult", "KnowledgeReadDocumentIndexResult",
-		"KnowledgeReadSiteOverviewResult", "MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult",
+		"MemoryResolveContextResult", "ModelTaskAvailabilityResult", "CreateInvocationResult",
 		"CancelInvocationResult", "StreamEvent", "GetInvocationResult", "LookupInvocationResult",
 		"LocalizationCachedAnswerTranslationResult",
 	))
@@ -626,23 +625,4 @@ func ResolveMemory(ctx context.Context, op platform.OperationContext, taskID, la
 		return fallback
 	}
 	return resolved
-}
-
-// ReadSiteOverview 读取知识库维护的全站概括；尚未生成或不可用时返回空字符串。
-func ReadSiteOverview(ctx context.Context, op platform.OperationContext) string {
-	runtime, err := FromContext(ctx)
-	if err != nil || runtime.Knowledge == nil || op.Actor.SiteID == "" || op.Actor.SiteID == "system" {
-		return ""
-	}
-	raw, err := runtime.Knowledge.ReadSiteOverview(ServiceReadContext(ctx, op), struct{}{})
-	if err != nil {
-		return ""
-	}
-	var result struct {
-		Overview string `json:"overview"`
-	}
-	if DecodeResponse(runtime, "KnowledgeReadSiteOverviewResult", raw, &result) != nil {
-		return ""
-	}
-	return strings.TrimSpace(result.Overview)
 }

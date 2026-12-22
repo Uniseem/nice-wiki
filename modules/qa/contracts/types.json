@@ -150,7 +150,7 @@
         },
         "chunkId": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Identifier",
-          "description": "证据单元ID：knowledge分块或当前发布正文的分页片段。"
+          "description": "证据单元ID：已发布正文块。"
         },
         "excerptHash": {
           "$ref": "../../../contracts/common.schema.json#/$defs/Hash",
@@ -3518,7 +3518,6 @@
                   "media",
                   "public-site",
                   "model-gateway",
-                  "knowledge",
                   "qa",
                   "localization",
                   "memory",
@@ -4294,8 +4293,10 @@
         "tool": {
           "type": "string",
           "enum": [
-            "search_documents",
-            "read_document"
+            "read",
+            "grep",
+            "find",
+            "ls"
           ],
           "description": "实际只读工具名称"
         },

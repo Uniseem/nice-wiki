@@ -7,7 +7,7 @@
 - kin-openapi v0.133.0（Apache-2.0，匹配oapi-codegen v2.5.1依赖图）：生成代码的嵌入spec加载与请求/响应校验；自R1-01起随各域go.mod作为库依赖引入，libs/platform的apivalidate用其openapi3filter做入口请求校验；间接依赖以其go.mod为准（gorilla/mux等仅为其测试依赖，只记go.sum校验和，不编入程序）。
 - modernc.org/sqlite v1.59.0（BSD-3，ADR0005已批准的纯Go SQLite驱动）：各域私有业务库存储引擎（identity、site-config、jobs、content、media、traffic-guard、localization、memory、model-gateway、knowledge、qa）；自R1-01私有持久化工作包起引入，间接依赖以其go.mod为准。
 - golang.org/x/crypto v0.55.0（BSD-3-Clause）：identity口令规则使用Argon2id；仅通过模块依赖引用，不复制源码。
-- golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、knowledge与qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
+- golang.org/x/text v0.41.0（BSD-3-Clause，ADR0005已批准）：identity账号名NFC规范化、qa文本NFKC规范化、qa语言标签BCP 47解析；仅通过模块依赖引用，不复制源码。
 
 - 前端工程（React，界面组件由 libs/platform/web/ui/kit 封装 Fluent UI React v9）：仓库根一个 pnpm 工程，版本以根目录 `pnpm-lock.yaml` 为准，只作依赖打包，不复制源码。
   - react / react-dom 19.3.1（MIT，Copyright (c) Meta Platforms, Inc. and affiliates），来源 https://github.com/facebook/react 。
@@ -53,23 +53,13 @@ ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.
 
 后台内容编辑器的画板块使用 @excalidraw/excalidraw 0.18.1（MIT，Copyright (c) 2020 Excalidraw），与后台共用 react / react-dom 19.3.1。来源 https://github.com/excalidraw/excalidraw/tree/v0.18.1 ；仅作为 npm 依赖打包进后台应用，由根目录 pnpm-lock.yaml 固定，不复制其源码；画板代码只在用户打开画板时懒加载。画板用到的字体（Excalifont、Virgil、Cascadia Code、Comic Shanns、Liberation Sans、Lilita One、Nunito、小赖字体等，均随 @excalidraw/excalidraw 包分发，各自按 SIL OFL 或同类宽松许可发布）在构建时原样复制到后台静态目录（/_admin/excalidraw/），不改动、不单独再分发。
 
-## pi Agent 循环（Go 移植）
+## pi（Go 移植）
 
-问答服务的 Agent 循环使用 [sky-valley/pi](https://github.com/sky-valley/pi) v1.10.38 的 `agent` 与 `ai` 包，作为 Go 模块依赖编译进服务，不复制修改源码，版本由各模块的 go.sum 锁定。它是 [earendil-works/pi](https://github.com/earendil-works/pi)（Mario Zechner 的 pi，MIT）的 Go 移植，MIT，Copyright (c) 2026 Sky Valley、Copyright (c) 2025 Mario Zechner。只用其中的工具调用循环；模型请求经本站模型网关执行，不使用其内置的模型供应方和编程工具。问答的长对话自动压缩（`libs/platform/piagent/compaction.go`）照其 `coding/compaction.go` 改写：触发阈值、保留量、对话序列化规则和三段摘要提示词取自该文件，摘要请求同样走模型网关，检查点存进问答会话。完整许可见 [pi Go 移植 MIT](docs/licenses/pi-go-MIT.txt)。间接依赖 golang.org/x/text（BSD-3-Clause）。
-
-## PageIndex 0.8.13
-
-- 知识库服务内嵌 [PageIndex 0.8.13](https://pypi.org/project/pageindex/0.8.13/)（[源码](https://github.com/VectifyAI/PageIndex)）原版发行包：文档发布后把正文转成 Markdown，用其 `md_to_tree` 建章节树和章节摘要；摘要的模型请求经本机临时接口转给 Wiki 模型网关。未修改上游源码。Copyright (c) 2025 Vectify AI，MIT。见 [PageIndex 原始许可](docs/licenses/PageIndex-MIT.txt)。
-- 问答服务的文章章节树移植了 [PageIndex 0.8.9 的 Markdown 章节建树函数](https://github.com/VectifyAI/PageIndex/blob/v0.8.9/pageindex/page_index_md.py)，以 Wiki 发布正文的字符偏移替代 Markdown 行号，供 Agent 逐层浏览并定位正文。
-- PageIndex 的 Python 依赖（LiteLLM、OpenAI SDK、tiktoken、PyYAML 等）由 `libs/platform/pageindex/requirements.lock` 带哈希锁定，使用下文的 CPython 运行时。发布文件在 `licenses/pageindex-*` 下保留各发行包附带的原版许可，可用 `nice-wiki --licenses` 查看。
+问答直接跑原生 pi 会话：使用 [sky-valley/pi](https://github.com/sky-valley/pi) v1.10.38 的 `coding`、`agent` 与 `ai` 包（`coding.Session`、内置只读工具 read/grep/find/ls、自带的自动压缩），作为 Go 模块依赖编译进服务，不复制修改源码，版本由各模块的 go.sum 锁定。它是 [earendil-works/pi](https://github.com/earendil-works/pi)（Mario Zechner 的 pi，MIT）的 Go 移植，MIT，Copyright (c) 2026 Sky Valley、Copyright (c) 2025 Mario Zechner。会话在受限子进程里运行，模型请求经本站模型网关执行，不使用其内置的模型供应方。完整许可见 [pi Go 移植 MIT](docs/licenses/pi-go-MIT.txt)。间接依赖 golang.org/x/text 与 golang.org/x/image（均为 BSD-3-Clause）。
 
 ## Goldmark 1.8.7
 
 本地化服务使用 [Goldmark 1.8.7](https://github.com/yuin/goldmark/tree/v1.8.7) 的 CommonMark 与 GFM 语法树校验译文，检查嵌套结构和固定内容。Copyright (c) 2019 Yusuke Inuzuka，MIT。见 [Goldmark 原始许可](docs/licenses/Goldmark-MIT.txt)。
-
-## Python 运行时
-
-- [CPython 3.12.16](https://www.python.org/downloads/release/python-31216/)，Python Software Foundation License，供 PageIndex 使用，取自 [Astral Python Build Standalone 20261208](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208) 的平台发行包。发布文件保留解释器和底层依赖的原版许可。
 
 ## 文档树拖放和远端备份
 

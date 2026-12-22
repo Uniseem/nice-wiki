@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建内嵌网页和 PageIndex 运行时的 nice-wiki。"""
+"""构建内嵌网页的 nice-wiki。"""
 
 import argparse
 import fcntl
@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from build_pageindex import PYTHON_BUILDS, embed_pageindex
+TARGETS = {("linux", "amd64"), ("linux", "arm64"), ("darwin", "amd64"), ("darwin", "arm64")}
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,7 +26,6 @@ def build(output, target, cache):
         env = {**os.environ, "NW_WEB_OUT": str(stage / "web")}
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT, env=env, check=True)
         subprocess.run(["pnpm", "build"], cwd=ROOT, env=env, check=True)
-        embed_pageindex(runtime, target)
         for name in ("dnd-kit-MIT.txt", "Gravity-Icons-MIT.txt", "ArcMD-MIT.txt", "Opensource-UI-MIT.txt", "MCP-Go-SDK.txt", "pi-go-MIT.txt"):
             shutil.copyfile(ROOT / "docs" / "licenses" / name, runtime / "licenses" / name)
         shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")
@@ -70,7 +69,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "bin" / "nice-wiki", help="发布文件路径")
     args = parser.parse_args()
     target = args.goos, args.goarch
-    if target not in PYTHON_BUILDS:
+    if target not in TARGETS:
         parser.error("构建目标支持 Linux amd64/arm64 和 macOS amd64/arm64")
     cache = ROOT / ".local" / "single-build"
     cache.mkdir(parents=True, exist_ok=True)

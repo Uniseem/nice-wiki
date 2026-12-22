@@ -186,7 +186,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"claimJob":  queueCallers, "startJob": queueCallers, "heartbeatJob": queueCallers, "checkLease": queueCallers, "completeJob": queueCallers, "failJob": queueCallers,
 			"publishEvent": producerCallers, "acknowledgeEvent": consumerCallers, "subscribeEvents": consumerCallers,
 			"listJobs":       {"portal"},
-			"cancelJob":      {"portal", "knowledge", "memory", "qa"},
+			"cancelJob":      {"portal", "memory", "qa"},
 			"readJob":        readJobCallers,
 			"listDeliveries": {"portal"},
 			"replayDelivery": {"portal"},
@@ -197,7 +197,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 			"updateSchedule": {"portal"},
 		},
 		ServiceActorCallers: map[string][]string{
-			"cancelJob": {"knowledge", "memory", "qa"},
+			"cancelJob": {"memory", "qa"},
 			"createJob": queueCallers,
 			"readJob":   queueCallers,
 			"claimJob":  queueCallers, "startJob": queueCallers, "heartbeatJob": queueCallers, "checkLease": queueCallers, "completeJob": queueCallers, "failJob": queueCallers,

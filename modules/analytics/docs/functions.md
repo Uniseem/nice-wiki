@@ -701,7 +701,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`analytics.BackgroundOperation`、`analytics.BindReportingTimeZone`、`analytics.FlushBeacons`、`analytics.OpenStore`、`analytics.PurgeAuditHistory`、`analytics.PurgeBeacons`、`analytics.PurgeExports`、`analytics.RecoverExports`、`analytics.RunPageBackground`、`analytics.RunWorker`、`analytics.SchedulePageAggregates`、`jobs:checkLease`、`jobs:claimJob`、`jobs:completeJob`、`jobs:createJob`、`jobs:createSchedule`、`jobs:failJob`、`jobs:heartbeatJob`、`jobs:startJob`、`site-config:readSiteConfig`
+- 依赖：`analytics.BackgroundOperation`、`analytics.BindReportingTimeZone`、`analytics.FlushBeacons`、`analytics.OpenStore`、`analytics.PurgeAuditHistory`、`analytics.PurgeBeacons`、`analytics.PurgeExports`、`analytics.RecoverExports`、`analytics.RunPageBackground`、`analytics.RunWorker`、`analytics.SchedulePageAggregates`、`jobs:checkLease`、`jobs:claimJob`、`jobs:completeJob`、`jobs:createJob`、`jobs:createSchedule`、`jobs:failJob`、`jobs:heartbeatJob`、`jobs:startJob`、`platform.NewJobsClient`、`site-config:readSiteConfig`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）
 
 ## analytics.CreateExport

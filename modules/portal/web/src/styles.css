@@ -19,7 +19,6 @@
 @source "../../../../libs/platform/web/ui";
 @source "../../../../libs/platform/web/ui/kit";
 @source "../../../memory/web/src";
-@source "../../../knowledge/web/src";
 
 @theme {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", Roboto, "Helvetica Neue", sans-serif;

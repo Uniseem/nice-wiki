@@ -20,7 +20,7 @@ type MemoryContext = gen.MemoryContext
 func ResolveContext(ctx context.Context, op platform.OperationContext, input ResolveContextInput) (_ MemoryContext, caught error) {
 	defer try.Return(&caught)
 	switch op.CallerService {
-	case "qa", "knowledge", "localization", "content":
+	case "qa", "localization", "content":
 	default:
 		return MemoryContext{}, platform.NewError(platform.CodeForbidden, false, "调用服务无权读取记忆上下文")
 	}

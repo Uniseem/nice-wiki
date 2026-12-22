@@ -104,16 +104,6 @@
     {
       "method": "GET",
       "path": "/healthz",
-      "owner": "knowledge",
-      "operationId": "health",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/healthz",
       "owner": "qa",
       "operationId": "health",
       "permission": "anonymous",
@@ -245,16 +235,6 @@
       "method": "GET",
       "path": "/readyz",
       "owner": "model-gateway",
-      "operationId": "ready",
-      "permission": "anonymous",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/readyz",
-      "owner": "knowledge",
       "operationId": "ready",
       "permission": "anonymous",
       "admission": null,
@@ -1099,26 +1079,6 @@
       "permission": "job.manage",
       "admission": null,
       "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
-      "path": "/v1/document-trees",
-      "owner": "knowledge",
-      "operationId": "listDocumentTrees",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/document-trees:rebuild",
-      "owner": "knowledge",
-      "operationId": "rebuildDocumentTrees",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
       "streaming": false
     },
     {
@@ -1969,16 +1929,6 @@
       "permission": "anonymous",
       "admission": null,
       "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "POST",
-      "path": "/v1/site-overview:refresh",
-      "owner": "knowledge",
-      "operationId": "refreshSiteOverview",
-      "permission": "knowledge.manage",
-      "admission": null,
-      "timeoutMs": 5000,
       "streaming": false
     },
     {

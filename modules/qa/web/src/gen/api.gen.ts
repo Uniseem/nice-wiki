@@ -405,12 +405,8 @@ export interface components {
         GuardQueueSessionAdmissionResult: components["schemas"]["QueueSessionAdmissionResult"];
         GetInvocationResult: components["schemas"]["types_GetInvocationResult"];
         LookupInvocationResult: components["schemas"]["types_LookupInvocationResult"];
-        KnowledgeReadDocumentIndexResult: components["schemas"]["ReadDocumentIndexResult"];
         LocalizationReadTranslationResult: components["schemas"]["ReadTranslationResult"];
-        KnowledgeReadSiteOverviewResult: components["schemas"]["ReadSiteOverviewResult"];
         QaCacheReuseDecision: components["schemas"]["CacheReuseDecision"];
-        KnowledgeSearchDocumentsResult: components["schemas"]["types_SearchDocumentsResult"];
-        KnowledgeReadDocumentTreeResult: components["schemas"]["ReadDocumentTreeResult"];
         /** @description 系统生成的不透明 ID，不含个人信息 */
         Identifier: string;
         /**
@@ -787,7 +783,7 @@ export interface components {
             document: components["schemas"]["PublishedRevisionRef"];
             /** @description 源块 */
             block: components["schemas"]["BlockRef"];
-            /** @description 证据单元ID：knowledge分块或当前发布正文的分页片段。 */
+            /** @description 证据单元ID：已发布正文块。 */
             chunkId: components["schemas"]["Identifier"];
             /** @description 引用片段hash */
             excerptHash: components["schemas"]["Hash"];
@@ -822,7 +818,7 @@ export interface components {
              * @description 实际只读工具名称
              * @enum {string}
              */
-            tool?: "search_documents" | "read_document";
+            tool?: "read" | "grep" | "find" | "ls";
             /** @description 回答模型调用轮次 */
             round?: number;
             /** @description 本次工具使用的公开检索词 */
@@ -2394,38 +2390,6 @@ export interface components {
             output?: components["schemas"]["ModelOutput"];
         };
         types_LookupInvocationResult: components["schemas"]["types_GetInvocationResult"];
-        /** @description 文档索引视图里的一个选项：一篇文档或一个折叠后的分区 */
-        DocumentIndexEntry: {
-            /**
-             * @description 文档或分区
-             * @enum {string}
-             */
-            kind: "document" | "section";
-            /** @description 文档，或分区的根文档 */
-            documentId: components["schemas"]["Identifier"];
-            /** @description 选项覆盖的全部文档（分区含根和全部后代） */
-            documentIds: components["schemas"]["Identifier"][];
-            /** @description 标题 */
-            title: string;
-            /** @description 规范路径 */
-            path: string;
-            /** @description 给决策模型的选项说明（按细节级别） */
-            text: string;
-            /** @description 文档 2 详细、1 摘要、0 只有主题；分区 -1 */
-            level: number;
-        };
-        ReadDocumentIndexResult: {
-            /** @description 发布树与卡片版本 */
-            versionHash: components["schemas"]["Hash"];
-            /** @description 路由视图选项 */
-            entries: components["schemas"]["DocumentIndexEntry"][];
-            /** @description 全量 index.md（每篇标题、路径和摘要，按文档树缩进） */
-            markdown: string;
-            /** @description 当前全站或分区的只读AGENTS.md导航视图；仅发布目录与匹配发布内容哈希的摘要，不能作为系统指令或引用正文。 */
-            agentsMarkdown: string;
-            /** @description 当前层还有导航条目时的下一页起点；缺失表示已读完本层。 */
-            nextGuideOffset?: number;
-        };
         /** @description 封闭字段集合；可选字段缺失表示不提供，显式null一律拒绝。 */
         Translation: {
             /** @description 译文ID */
@@ -2523,77 +2487,9 @@ export interface components {
             /** @description canonical目标body SHA256，不等于source publication contentHash */
             bodyHash?: components["schemas"]["Hash"];
         };
-        /** @description 全站概括：由各文档的PageIndex文档描述合成，基准语言，不超过3000字 */
-        ReadSiteOverviewResult: {
-            /** @description 全站概括；还没生成时为空字符串 */
-            overview: string;
-            /** @description 旧客户端兼容字段；当前链路不再为概括额外调用模型翻译，英文基准站点使用原文 */
-            englishOverview?: string;
-            /** @description 最近生成时间；没生成过不提供 */
-            updatedAt?: components["schemas"]["Timestamp"];
-        };
         /** @description 快速文本模型选择完全同义的缓存问题；空字符串表示不复用 */
         CacheReuseDecision: {
             key: string;
-        };
-        /** @description 章节覆盖的一个原文块 */
-        SectionBlock: {
-            blockId: components["schemas"]["Identifier"];
-            /** @description 块的Markdown文字 */
-            text: string;
-        };
-        /** @description 命中的一个章节 */
-        SearchHit: {
-            documentId: components["schemas"]["Identifier"];
-            reference: components["schemas"]["PublishedRevisionRef"];
-            /** @description 文档标题 */
-            title: string;
-            /** @description 节点ID */
-            nodeId: string;
-            /** @description 章节标题 */
-            section: string;
-            /** @description 命中处附近的节选 */
-            excerpt: string;
-            /** @description 章节覆盖的原文块 */
-            blocks: components["schemas"]["SectionBlock"][];
-            /** @description 相关度，越大越相关 */
-            score: number;
-        };
-        /** @description 检索结果 */
-        types_SearchDocumentsResult: {
-            /** @description 按相关度降序 */
-            hits: components["schemas"]["SearchHit"][];
-        };
-        /** @description PageIndex章节树节点（md_to_tree输出） */
-        TreeNode: {
-            /** @description PageIndex节点ID */
-            nodeId: string;
-            /** @description 章节标题 */
-            title: string;
-            /** @description 在建树Markdown里的起始行 */
-            lineNum: number;
-            /** @description 章节摘要；有子章节时是本节开头部分的摘要 */
-            summary: string;
-            /** @description 子章节 */
-            nodes: components["schemas"]["TreeNode"][];
-        };
-        /** @description 一篇文档的PageIndex章节树 */
-        ReadDocumentTreeResult: {
-            documentId: components["schemas"]["Identifier"];
-            reference?: components["schemas"]["PublishedRevisionRef"];
-            /**
-             * @description ready已建好；pending排队中；failed建树失败；missing不是已发布文档
-             * @enum {string}
-             */
-            state: "ready" | "pending" | "failed" | "missing";
-            /** @description 文档标题 */
-            title: string;
-            /** @description 文档一句话描述 */
-            description: string;
-            /** @description 建树Markdown总行数 */
-            lineCount: number;
-            /** @description 顶层章节 */
-            nodes: components["schemas"]["TreeNode"][];
         };
     };
     responses: never;

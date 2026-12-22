@@ -1010,7 +1010,6 @@
         "mcp",
         "memory",
         "qa",
-        "knowledge",
         "guard",
         "jobs",
         "analytics",
@@ -1371,7 +1370,6 @@
           "enum": [
             "memory",
             "qa",
-            "knowledge",
             "public-site",
             "localization",
             "analytics",

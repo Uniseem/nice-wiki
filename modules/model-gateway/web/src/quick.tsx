@@ -6,15 +6,15 @@ import { guardDefaults } from '@modules/traffic-guard/web/src';
 import { useState } from 'react';
 
 // 任务目录与 contracts/ai-tasks.json 一致；新增任务时这里要同步。
-// 后台只有两个模型：问答模型走 accurate 档位，知识库模型走 fast 档位。
+// 后台只有两个模型：问答模型走 accurate 档位，辅助模型走 fast 档位。
 export const tasks: [string, string, string][] = [
   ['qa.translate-question', 'accurate', t('提问翻译')], ['qa.answer', 'accurate', t('最终回答')],
   ['localization.document', 'accurate', t('块级文档翻译')], ['localization.ui', 'accurate', t('站点/界面文字翻译')], ['localization.review', 'accurate', t('可选反思润色')],
-  ['knowledge.summary', 'fast', t('PageIndex 章节摘要与全站概括')], ['localization.suggest', 'fast', t('语言切换建议')],
+  ['localization.suggest', 'fast', t('语言切换建议')],
   ['content.slug', 'fast', t('首次发布路径名')], ['content.seo', 'fast', t('首次发布 SEO 描述')],
 ];
 
-// 每个档位在各用途下的共享档位：问答模型=accurate，知识库模型=fast。
+// 每个档位在各用途下的共享档位：问答模型=accurate，辅助模型=fast。
 export const sharedTextProfiles = [
   ['qa', 'accurate'], ['background', 'accurate'], ['admin-probe', 'accurate'], ['qa', 'fast'], ['background', 'fast'],
 ] as const;
@@ -36,7 +36,7 @@ export async function assignTask(catalog: { taskAssignments: Assignment[] }, [ta
   } });
 }
 
-// 把模型写进某个档位（accurate=问答模型，fast=知识库模型）在各用途下的共享档位，并补齐该档位任务的分配、清掉旧的单任务指定模型。
+// 把模型写进某个档位（accurate=问答模型，fast=辅助模型）在各用途下的共享档位，并补齐该档位任务的分配、清掉旧的单任务指定模型。
 export async function applyTierModel(catalog: Catalog, tier: 'accurate' | 'fast', modelId: string): Promise<void> {
   for (const [costClass, profileTier] of sharedTextProfiles) {
     if (profileTier !== tier) continue;
@@ -61,7 +61,7 @@ export async function applyTierModel(catalog: Catalog, tier: 'accurate' | 'fast'
   }
 }
 
-// 新站点第一次选模型：问答模型和知识库模型都先用它。
+// 新站点第一次选模型：问答模型和辅助模型都先用它。
 export async function applyDefaultTextModel(catalog: Catalog, modelId: string): Promise<void> {
   await applyTierModel(catalog, 'accurate', modelId);
   await applyTierModel(await api<Catalog>('/v1/admin/catalog'), 'fast', modelId);
@@ -93,7 +93,7 @@ async function configure(secret: string, step: (label: string) => void): Promise
   const c = await api<Catalog>('/v1/admin/catalog');
   step(t('保存密钥'));
   const existing = c.providers.find((provider) => provider.providerId === providerId);
-  // 翻译、知识库、问答和发布时的 AI 会同时调用，并发给足，避免被网关自己限流。
+  // 翻译、问答和发布时的 AI 会同时调用，并发给足，避免被网关自己限流。
   // 请求超时按整次流式回复计，长文档翻译一批要写几千词元，给到上限 180 秒；卡住由片段间隔超时兜住。
   if (!existing || !existing.enabled || existing.baseUrl !== baseUrl) {
     const { credentialConfigured: _configured, ...fields } = existing ?? {} as Provider;

@@ -14,9 +14,9 @@
 
 ServiceConfig的可选`masterKeyRef`（环境覆盖`NW_MASTER_KEY_REF`）只传递部署主密钥绝对路径；配置加载不打开密钥，使用域按具体加密操作读取。
 
-## 工具 agent（pi）
+## pi 沙盒（pisandbox）
 
-`piagent` 包在本进程内运行 pi 的 Agent 循环（[sky-valley/pi](https://github.com/sky-valley/pi) 的 `agent` 包，earendil-works/pi 的 Go 移植）。调用方提供系统提示、历史、工具声明和执行函数；每次模型请求交回调用方经模型网关执行。循环按请求次数和工具次数上限停止，历史超出模型窗口时从最早的轮次丢起，回答被输出上限截断时自动续写并拼回一段。平台不访问业务数据，也不决定文档可见性。
+`pisandbox` 在受限子进程里跑原生 pi 会话（[sky-valley/pi](https://github.com/sky-valley/pi) 的 `coding.Session`）。子进程是本程序自身加 `__pi-sandbox <目录>` 子命令：清空环境变量，工作目录设为给定目录，Linux 上用 Landlock 只允许读这个目录、禁止写文件和联网（内核不支持 Landlock 时拒绝运行；macOS 只用于本机开发，不加限制）。只开 read、grep、find、ls 四个只读工具，长对话由 pi 自带的压缩处理。子进程不发网络请求：模型请求按行写到标准输出，父进程经模型网关执行后写回标准输入。每轮结束导出会话（压缩过则导出压缩后的视图），下一轮原样传回。
 
 `GatewayMessage` 支持 assistant `toolCalls` 和 tool `toolCallId`；完整 `ModelOutput` 可携带 `toolCalls` 与 `finishReason`。`ValidateToolConversation` 校验成对历史，`ValidateToolCalls` 拒绝残缺 JSON、非对象参数和重复身份。角色与工具过程须由服务端持久记录重放，不解释访客 JSON 为角色。
 

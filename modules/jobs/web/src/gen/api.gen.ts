@@ -411,7 +411,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         QueueSiteConfigResult: components["schemas"]["ReadSiteConfigResult"];
-        KnowledgeOwnerRecoveryResult: components["schemas"]["OwnerRecoveryResult"];
+        OwnerRecoveryResult: components["schemas"]["common.schema_OwnerRecoveryResult"];
         ReadInitializationStatusResult: components["schemas"]["types_ReadInitializationStatusResult"];
         /** @description 系统生成的不透明 ID，不含个人信息 */
         Identifier: string;
@@ -1157,7 +1157,7 @@ export interface components {
             config: components["schemas"]["SiteConfig"];
         };
         /** @description owner以精确inputRef/root/epoch/fence/attempt匹配原持久事实；不能证明安全则pending/unknown。completed只交原结果，safeToRetry必须能复用原hash/checkpoint/付费结果且无未决派发费用；未知绝不作0或重算。 */
-        OwnerRecoveryResult: {
+        "common.schema_OwnerRecoveryResult": {
             /** @enum {string} */
             status: "completed" | "safeToRetry" | "pending" | "unknown";
             resultRef?: components["schemas"]["ObjectRef"];

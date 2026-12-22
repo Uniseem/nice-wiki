@@ -991,22 +991,6 @@
     "id": "Kategori",
     "ar": "الفئة"
   },
-  "建立知识索引": {
-    "zh-Hant": "建立知識索引",
-    "en": "Build knowledge index",
-    "ja": "知識インデックスを構築",
-    "ko": "지식 색인 생성",
-    "fr": "Créer l’index de connaissances",
-    "de": "Wissensindex erstellen",
-    "es": "Crear índice de conocimiento",
-    "pt": "Criar índice de conhecimento",
-    "ru": "Создать индекс знаний",
-    "it": "Crea indice della conoscenza",
-    "vi": "Tạo chỉ mục kiến thức",
-    "th": "สร้างดัชนีความรู้",
-    "id": "Buat indeks pengetahuan",
-    "ar": "إنشاء فهرس المعرفة"
-  },
   "按天统计": {
     "zh-Hant": "按天統計",
     "en": "Daily aggregation",
@@ -1055,22 +1039,6 @@
     "id": "Bahasa ditambahkan: {0}",
     "ar": "لغة مضافة: {0}"
   },
-  "知识索引": {
-    "zh-Hant": "知識索引",
-    "en": "Knowledge index",
-    "ja": "ナレッジインデックス",
-    "ko": "지식 색인",
-    "fr": "Index de connaissances",
-    "de": "Wissensindex",
-    "es": "Índice de conocimiento",
-    "pt": "Índice de conhecimento",
-    "ru": "Индекс знаний",
-    "it": "Indice della conoscenza",
-    "vi": "Chỉ mục tri thức",
-    "th": "ดัชนีความรู้",
-    "id": "Indeks pengetahuan",
-    "ar": "فهرس المعرفة"
-  },
   "统计": {
     "zh-Hant": "統計",
     "en": "Analytics",
@@ -1102,22 +1070,6 @@
     "th": "เหตุการณ์ที่เรียกงาน",
     "id": "Peristiwa pemicu",
     "ar": "حدث التشغيل"
-  },
-  "附件提取": {
-    "zh-Hant": "附件擷取",
-    "en": "Attachment extraction",
-    "ja": "添付ファイルの抽出",
-    "ko": "첨부 파일 추출",
-    "fr": "Extraction de pièces jointes",
-    "de": "Anhangsextraktion",
-    "es": "Extracción de adjuntos",
-    "pt": "Extração de anexos",
-    "ru": "Извлечение вложений",
-    "it": "Estrazione allegati",
-    "vi": "Trích xuất tệp đính kèm",
-    "th": "ดึงข้อมูลไฟล์แนบ",
-    "id": "Ekstraksi lampiran",
-    "ar": "استخراج المرفقات"
   },
   "上一页": {
     "zh-Hant": "上一頁",

@@ -7,9 +7,9 @@ WORKDIR /src/modules/localization
 RUN CGO_ENABLED=0 go build -trimpath -o /out/localization ./cmd/localization
 
 FROM alpine:3.20
-RUN adduser -D -u 10009 localization && mkdir -p /data/localization && chown 10009:10009 /data/localization
+RUN adduser -D -u 10008 localization && mkdir -p /data/localization && chown 10008:10008 /data/localization
 COPY --from=build /out/localization /usr/local/bin/localization
-USER 10009:10009
+USER 10008:10008
 EXPOSE 8108
 VOLUME ["/data/localization"]
 WORKDIR /config

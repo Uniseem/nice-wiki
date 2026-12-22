@@ -9,7 +9,6 @@ require (
 	nice-wiki/modules/content v0.0.0
 	nice-wiki/modules/identity v0.0.0
 	nice-wiki/modules/jobs v0.0.0
-	nice-wiki/modules/knowledge v0.0.0
 	nice-wiki/modules/localization v0.0.0
 	nice-wiki/modules/media v0.0.0
 	nice-wiki/modules/memory v0.0.0
@@ -49,6 +48,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	github.com/yuin/goldmark v1.8.7 // indirect
 	golang.org/x/crypto v0.55.0 // indirect
+	golang.org/x/image v0.41.0 // indirect
 	golang.org/x/net v0.58.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.22.0 // indirect
@@ -70,8 +70,6 @@ replace nice-wiki/modules/content => ./modules/content
 replace nice-wiki/modules/identity => ./modules/identity
 
 replace nice-wiki/modules/jobs => ./modules/jobs
-
-replace nice-wiki/modules/knowledge => ./modules/knowledge
 
 replace nice-wiki/modules/localization => ./modules/localization
 

@@ -55,12 +55,11 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *Ap
 	dep := func(name string) string { return config.Dependencies[name] }
 	siteConfig := serviceclient.NewSiteConfigClient(dep("site-config"), ModuleSlug, key)
 	runtime := try.Value(qaruntime.NewRuntime(qaruntime.Runtime{
-		DB: db, WriteWindow: window, SigningKey: key,
+		DB: db, WriteWindow: window, SigningKey: key, LibraryRoot: filepath.Join(config.DataRoot, "active", "library"),
 		SiteConfig:          siteConfig,
 		Guard:               serviceclient.NewTrafficGuardClient(dep("traffic-guard"), ModuleSlug, key),
 		Content:             serviceclient.NewContentClient(dep("content"), ModuleSlug, key),
 		PublicSite:          serviceclient.NewPublicSiteClient(dep("public-site"), ModuleSlug, key),
-		Knowledge:           serviceclient.NewKnowledgeClient(dep("knowledge"), ModuleSlug, key),
 		Memory:              serviceclient.NewMemoryClient(dep("memory"), ModuleSlug, key),
 		Localization:        serviceclient.NewLocalizationClient(dep("localization"), ModuleSlug, key),
 		Models:              serviceclient.NewModelGatewayClient(dep("model-gateway"), ModuleSlug, key),

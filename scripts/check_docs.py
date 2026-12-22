@@ -552,8 +552,8 @@ def main():
         check_wiring(modules, shared)
         check_rendered()
         check_go_modules()
-        if len(modules) != 14:
-            fail('模块清单', '服务数必须为已登记14域')
+        if len(modules) != 13:
+            fail('模块清单', '服务数必须为已登记13域')
         for name in ('check_docs.py', 'render_docs.py'):
             ast.parse((ROOT / 'scripts' / name).read_text(encoding='utf-8'))
     if ISSUES:

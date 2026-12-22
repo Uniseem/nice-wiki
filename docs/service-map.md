@@ -9,7 +9,6 @@
 | M05 | [资源媒体](../modules/media/README.md) | 上传、下载、资源引用与平台视频 |
 | M06 | [公开交付](../modules/public-site/README.md) | HTML、SEO、语言路由与受保护预览 |
 | M07 | [AI 接入](../modules/model-gateway/README.md) | 供应方适配、调用、费用账本与费用额度 |
-| M08 | [索引检索](../modules/knowledge/README.md) | 入库、描述、全文/向量检索与重排 |
 | M09 | [问答与缓存](../modules/qa/README.md) | 对话、流式回答、引用、反馈、精选和缓存 |
 | M10 | [本地化](../modules/localization/README.md) | 语言、翻译、人工保护、术语与建议 |
 | M11 | [长期记忆](../modules/memory/README.md) | 条目、映射、注入、助手与批准提议 |

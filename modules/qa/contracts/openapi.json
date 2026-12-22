@@ -2352,23 +2352,11 @@
       "LookupInvocationResult": {
         "$ref": "../../model-gateway/contracts/types.json#/$defs/LookupInvocationResult"
       },
-      "KnowledgeReadDocumentIndexResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadDocumentIndexResult"
-      },
       "LocalizationReadTranslationResult": {
         "$ref": "../../localization/contracts/types.json#/$defs/ReadTranslationResult"
       },
-      "KnowledgeReadSiteOverviewResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadSiteOverviewResult"
-      },
       "QaCacheReuseDecision": {
         "$ref": "./types.json#/$defs/CacheReuseDecision"
-      },
-      "KnowledgeSearchDocumentsResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/SearchDocumentsResult"
-      },
-      "KnowledgeReadDocumentTreeResult": {
-        "$ref": "../../knowledge/contracts/types.json#/$defs/ReadDocumentTreeResult"
       }
     }
   },
@@ -2404,11 +2392,7 @@
     "GuardQueueSessionAdmissionResult",
     "GetInvocationResult",
     "LookupInvocationResult",
-    "KnowledgeReadDocumentIndexResult",
     "LocalizationReadTranslationResult",
-    "KnowledgeReadSiteOverviewResult",
-    "QaCacheReuseDecision",
-    "KnowledgeSearchDocumentsResult",
-    "KnowledgeReadDocumentTreeResult"
+    "QaCacheReuseDecision"
   ]
 }

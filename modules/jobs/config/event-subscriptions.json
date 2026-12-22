@@ -2,18 +2,6 @@
   "version": 1,
   "subscriptions": [
     {
-      "event": "content.publication.changed",
-      "version": 1,
-      "consumer": "knowledge",
-      "handler": "knowledge.HandlePublication"
-    },
-    {
-      "event": "content.publication.withdrawn",
-      "version": 1,
-      "consumer": "knowledge",
-      "handler": "knowledge.HandleWithdrawal"
-    },
-    {
       "event": "content.resources.changed",
       "version": 2,
       "consumer": "media",

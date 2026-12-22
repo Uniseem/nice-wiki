@@ -1,4 +1,4 @@
-import { BookOpenRegular as BookOpen, DataBarVerticalRegular as ChartColumn, CommentMultipleRegular as Comments, DatabaseRegular as Database, DocumentTextRegular as FileText, SettingsRegular as Gear, GlobeRegular as Globe, HomeRegular as House, TaskListLtrRegular as ListCheck, ColorRegular as Palette, BranchForkRegular as NodesRight, PersonRegular as Person, PeopleRegular as Persons, ImageRegular as Picture, PlugConnectedRegular as PlugConnection, ShieldRegular as Shield } from '@fluentui/react-icons';
+import { BookOpenRegular as BookOpen, DataBarVerticalRegular as ChartColumn, CommentMultipleRegular as Comments, DocumentTextRegular as FileText, SettingsRegular as Gear, GlobeRegular as Globe, HomeRegular as House, TaskListLtrRegular as ListCheck, ColorRegular as Palette, BranchForkRegular as NodesRight, PersonRegular as Person, PeopleRegular as Persons, ImageRegular as Picture, PlugConnectedRegular as PlugConnection, ShieldRegular as Shield } from '@fluentui/react-icons';
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import groups from '../../../../contracts/permission-groups.json';
 import { t } from '@ui';
@@ -30,7 +30,6 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   appearance: { section: t('站点'), icon: Palette, component: lazy(() => import('@modules/site-config/web/src/Appearance')) },
   localization: { section: t('站点'), icon: Globe, component: lazy(() => import('@modules/localization/web/src')) },
   models: { section: 'AI', icon: PlugConnection, component: lazy(() => import('@modules/model-gateway/web/src')), bleed: true },
-  knowledge: { section: 'AI', icon: Database, component: lazy(() => import('@modules/knowledge/web/src')) },
   memory: { section: 'AI', icon: BookOpen, component: lazy(() => import('@modules/memory/web/src')) },
   mcp: { section: 'AI', icon: NodesRight, component: lazy(() => import('./MCPSettings')) },
   qa: { section: 'AI', icon: Comments, component: lazy(() => import('@modules/qa/web/src')) },
@@ -40,7 +39,7 @@ const ui: Record<string, Omit<Page, 'key' | 'path' | 'label' | 'permissions' | '
   guard: { section: t('系统'), icon: Shield, component: lazy(() => import('@modules/traffic-guard/web/src')) },
 };
 
-const order = ['dashboard', 'content', 'media', 'settings', 'appearance', 'localization', 'models', 'knowledge', 'memory', 'qa', 'mcp', 'accounts', 'analytics', 'jobs', 'guard', 'me'];
+const order = ['dashboard', 'content', 'media', 'settings', 'appearance', 'localization', 'models', 'memory', 'qa', 'mcp', 'accounts', 'analytics', 'jobs', 'guard', 'me'];
 
 export const pages: Page[] = order.map((key) => {
   const route = (groups.adminRoutes as Contract[]).find((item) => item.key === key)!;

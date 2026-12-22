@@ -46,7 +46,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	for id := range application.operationHandlers() {
 		callers[id] = []string{"portal"}
 	}
-	callers["resolveContext"] = []string{"qa", "knowledge", "localization", "content"}
+	callers["resolveContext"] = []string{"qa", "localization", "content"}
 	handler := try.Value(apivalidate.NewServiceHandler(spec, platform.ServiceBoundaryConfig{Self: moduleName, Anchors: anchors, OpenedDataEpoch: openedEpoch, Runtime: runtimeAuthority.ReadRuntimeState, AllowedCallers: callers, Authorize: authorize}, application.operationHandlers()))
 	application.Container = httpservice.NewContainer(config.Listen, handler)
 	application.SetBackgroundTasks([]platform.BackgroundTask{{Name: "memory.outbox", Run: func(work context.Context) error {

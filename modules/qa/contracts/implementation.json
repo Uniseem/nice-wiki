@@ -53,12 +53,6 @@
       "failurePolicy": "必需读取失败关闭；写命令先本地事务+outbox，最多3次transport重试500/1000/2000ms，仍失败保留待处理；模型自动备用用新attempt新预留，旧未知费用保留held。"
     },
     {
-      "module": "knowledge",
-      "mode": "sync",
-      "purpose": "混合检索与权威材料分段",
-      "failurePolicy": "必需读取失败关闭；写命令先本地事务+outbox，最多3次transport重试500/1000/2000ms，仍失败保留待处理；模型自动备用用新attempt新预留，旧未知费用保留held。"
-    },
-    {
       "module": "content",
       "mode": "sync",
       "purpose": "引用当前可见性校验",
@@ -3387,11 +3381,7 @@
             "qa.ServiceReadContext",
             "qa.DecodeResponse",
             "qa.ReadPublishedDocument",
-            "qa.ValidateCitations",
-            "knowledge:searchDocuments",
-            "knowledge:readDocumentIndex",
-            "knowledge:readSiteOverview",
-            "knowledge:readDocumentTree"
+            "qa.ValidateCitations"
           ],
           "resources": [],
           "contract": "reference"

@@ -5,9 +5,13 @@ import (
 	"os"
 
 	"nice-wiki/libs/platform/lifecycle"
+	"nice-wiki/libs/platform/pisandbox"
 	"nice-wiki/modules/qa"
 )
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == pisandbox.ChildCommand {
+		os.Exit(pisandbox.Main(os.Args[2]))
+	}
 	os.Exit(lifecycle.RunService(qa.Service()))
 }

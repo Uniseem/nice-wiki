@@ -48,7 +48,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 		AdmitBusiness:  admission.AdmitBusiness,
 		AllowedCallers: serviceCallers(),
 		ServiceActorCallers: map[string][]string{
-			"readSiteConfig":            {"portal", "public-site", "content", "media", "localization", "identity", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"},
+			"readSiteConfig":            {"portal", "public-site", "content", "media", "localization", "identity", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"},
 			"readConfigObject":          {"public-site"},
 			"resumeInitialization":      {"site-config"},
 			"readHomeReferenceDecision": {"media"},
@@ -228,13 +228,13 @@ func serveInstallTheme(w http.ResponseWriter, r *http.Request) {
 }
 
 func serviceCallers() map[string][]string {
-	stateful := []string{"identity", "site-config", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics"}
+	stateful := []string{"identity", "site-config", "content", "media", "public-site", "model-gateway", "qa", "localization", "memory", "traffic-guard", "jobs", "analytics"}
 	runtime := append(append([]string{}, stateful...), "portal", "agent")
 	callers := map[string][]string{
 		"readRuntimeState":         runtime,
-		"readSiteConfig":           {"portal", "public-site", "content", "media", "localization", "identity", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"},
+		"readSiteConfig":           {"portal", "public-site", "content", "media", "localization", "identity", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs"},
 		"readConfigObject":         {"portal", "public-site"},
-		"readInitializationStatus": {"portal", "identity", "site-config", "knowledge", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs", "content", "media", "localization", "public-site"}, "resumeInitialization": {"portal", "site-config"},
+		"readInitializationStatus": {"portal", "identity", "site-config", "model-gateway", "memory", "qa", "analytics", "traffic-guard", "jobs", "content", "media", "localization", "public-site"}, "resumeInitialization": {"portal", "site-config"},
 		"readPublicHome": {"portal", "public-site"}, "listResourceReferences": {"portal", "media"}, "readHomeReferenceDecision": {"media"},
 		"readPublicAppearance": {"portal", "public-site"}, "readThemePackage": {"portal", "public-site"}, "readPublicCustomHome": {"public-site"},
 	}

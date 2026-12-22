@@ -17,12 +17,12 @@ import (
 	"nice-wiki/libs/platform"
 	"nice-wiki/libs/platform/lifecycle"
 	"nice-wiki/libs/platform/maintenance"
+	"nice-wiki/libs/platform/pisandbox"
 	"nice-wiki/libs/platform/privatehttp"
 	"nice-wiki/modules/analytics"
 	"nice-wiki/modules/content"
 	"nice-wiki/modules/identity"
 	"nice-wiki/modules/jobs"
-	"nice-wiki/modules/knowledge"
 	"nice-wiki/modules/localization"
 	"nice-wiki/modules/media"
 	"nice-wiki/modules/memory"
@@ -36,11 +36,14 @@ import (
 
 var bootstrapServices = []platform.ServiceSpec{siteconfig.Service(), identity.Service(), jobs.Service(), trafficguard.Service()}
 var siteServices = []platform.ServiceSpec{
-	media.Service(), localization.Service(), content.Service(), publicsite.Service(), modelgateway.Service(), knowledge.Service(),
+	media.Service(), localization.Service(), content.Service(), publicsite.Service(), modelgateway.Service(),
 	memory.Service(), analytics.Service(), qa.Service(), portal.Service(),
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == pisandbox.ChildCommand {
+		os.Exit(pisandbox.Main(os.Args[2]))
+	}
 	os.Exit(start(os.Args[1:]))
 }
 

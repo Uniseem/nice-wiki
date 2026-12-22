@@ -97,7 +97,7 @@ func NewApplication(config platform.ServiceConfig, anchors platform.TrustAnchors
 	maintenance["readJobRecovery"] = true
 	callers["recordCrawlerAccess"] = []string{"public-site"}
 	services["recordCrawlerAccess"] = callers["recordCrawlerAccess"]
-	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "knowledge", "qa", "localization", "memory", "traffic-guard", "analytics", "portal"}
+	callers["appendAudit"] = []string{"identity", "site-config", "jobs", "content", "media", "public-site", "model-gateway", "qa", "localization", "memory", "traffic-guard", "analytics", "portal"}
 	services["appendAudit"] = callers["appendAudit"]
 	for _, id := range []string{"queryPageStatistics", "queryAudits", "readAudit", "downloadStatisticsExport", "downloadAuditExport"} {
 		maintenance[id] = true

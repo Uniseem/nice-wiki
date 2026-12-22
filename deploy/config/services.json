@@ -51,13 +51,6 @@
       "secretsDir": "deploy/secrets/model-gateway"
     },
     {
-      "slug": "knowledge",
-      "url": "http://knowledge:8106",
-      "port": 8106,
-      "dataVolume": "/data/knowledge",
-      "secretsDir": "deploy/secrets/knowledge"
-    },
-    {
       "slug": "qa",
       "url": "http://qa:8107",
       "port": 8107,

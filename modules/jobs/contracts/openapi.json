@@ -2202,7 +2202,7 @@
       "QueueSiteConfigResult": {
         "$ref": "../../site-config/contracts/types.json#/$defs/ReadSiteConfigResult"
       },
-      "KnowledgeOwnerRecoveryResult": {
+      "OwnerRecoveryResult": {
         "$ref": "../../../contracts/common.schema.json#/$defs/OwnerRecoveryResult"
       },
       "ReadInitializationStatusResult": {
@@ -2212,7 +2212,7 @@
   },
   "x-runtime-payload-schemas": [
     "QueueSiteConfigResult",
-    "KnowledgeOwnerRecoveryResult",
+    "OwnerRecoveryResult",
     "ReadInitializationStatusResult"
   ]
 }

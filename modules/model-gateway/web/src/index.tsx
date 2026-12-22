@@ -23,7 +23,7 @@ const capabilities = [
 const extraCapabilityLabels: Record<string, string> = { structured: t('结构化输出'), reasoning: t('推理'), translation: t('翻译'), file: t('文件'), embedding: t('向量'), rerank: t('重排') };
 const modelRoles = [
   { tier: 'accurate' as const, label: t('问答模型'), description: t('AI 问答、提问翻译、文档和界面翻译。') },
-  { tier: 'fast' as const, label: t('知识库模型'), description: t('PageIndex 章节摘要、全站概括、发布时生成路径名和 SEO 描述、语言切换建议。') },
+  { tier: 'fast' as const, label: t('辅助模型'), description: t('发布时生成路径名和 SEO 描述、语言切换建议。') },
 ];
 
 function TextModelSettings({ catalog, loading, onChanged, setup }: { catalog: Catalog; loading: boolean; onChanged: () => void; setup: ReactNode }) {
@@ -126,7 +126,7 @@ export default function ModelsPage() {
       </List>
     );
   };
-  const setup = <EmptyBlock title={t('还没配好模型')} description={t('添加对话模型后，就能选择问答模型和知识库模型。')}
+  const setup = <EmptyBlock title={t('还没配好模型')} description={t('添加对话模型后，就能选择问答模型和辅助模型。')}
     action={<Button label={t('供应方')} variant="primary" onClick={() => setLocationTab('providers')} />} />;
   const sidebar = <ProviderSidebar providers={c?.providers ?? []} selected={selected?.providerId} section={tab}
     onSelect={selectProvider} onSection={setLocationTab} onAdd={() => setDialog('provider')} onQuick={() => setDialog('quick')} />;
@@ -138,7 +138,7 @@ export default function ModelsPage() {
         <div className="px-6 pt-4">
           <Notice status="warning" title={t('还没有选定站点模型')}>
             <HStack align="center" gap={2} wrap="wrap">
-              <Text color="secondary">{t('已有可用的对话模型，选择问答模型和知识库模型后翻译、AI 问答和知识库才会生效。')}</Text>
+              <Text color="secondary">{t('已有可用的对话模型，选择问答模型和辅助模型后翻译和 AI 问答才会生效。')}</Text>
               <Button label={t('站点模型')} size="sm" variant="secondary" onClick={() => setLocationTab('text')} />
             </HStack>
           </Notice>
@@ -150,7 +150,7 @@ export default function ModelsPage() {
         onTest={isSuperadmin ? () => setProbe({ providerId: selected.providerId }) : undefined} renderModels={modelList} />
     </>
       : <VStack padding={6}><EmptyBlock icon={<PlugConnection />} title={t('还没有接入模型')}
-          description={t('翻译、问答和知识库都需要模型。最快的方式是 OpenRouter 一键配置：填一个密钥，供应方和模型一次配好；也可以手动接入其他供应方。')}
+          description={t('翻译和问答都需要模型。最快的方式是 OpenRouter 一键配置：填一个密钥，供应方和模型一次配好；也可以手动接入其他供应方。')}
           action={<>
             <Button label={t('OpenRouter 一键配置')} variant="primary" onClick={() => setDialog('quick')} />
             <Button label={t('手动接入供应方')} icon={<Plus />} onClick={() => setDialog('provider')} />
