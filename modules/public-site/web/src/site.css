@@ -379,6 +379,9 @@ body[data-page="ask"] > header, body[data-page="ask"] > [data-announcement] { fl
 body[data-page="ask"] .nw-site-header { border-color: transparent; }
 .nw-agent-main { display: flex; flex: 1; min-width: 0; min-height: 0; animation: nw-enter .45s cubic-bezier(.2,.8,.2,1) both; }
 #nw-ask { min-width: 0; }
+/* 独立问答页：Fluent 主题外层也要参与弹性布局并限高，对话区才会在自己里面滚动、输入框固定在底部；
+   否则对话区随内容无限增高，输入框被推出屏幕，滚轮也滚不动。 */
+#nw-ask > .fui-FluentProvider { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8,.2,1) both; }
 .nw-qa-content { max-width: 48rem; }
 .nw-qa-question, .nw-qa-intro { font-family: var(--nw-font-body); }

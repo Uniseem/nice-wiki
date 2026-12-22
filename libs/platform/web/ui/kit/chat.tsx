@@ -68,12 +68,11 @@ export function ChatComposerInput({ label, placeholder, value, onChange, onSubmi
 
 export type ChatToolCallItem = { key: string; name: ReactNode; target?: ReactNode; status: 'running' | 'complete' | 'error'; duration?: string; errorMessage?: ReactNode };
 
-// 工具调用过程：默认收起成一行摘要，运行中自动展开最新一步。
+// 工具调用过程：始终收起成一行摘要（当前动作另有一行状态提示），想看细节时点开。
 export function ChatToolCalls({ calls, label }: { calls: ChatToolCallItem[]; label: string }) {
-  const running = calls.some((call) => call.status === 'running');
   const failed = calls.filter((call) => call.status === 'error').length;
   return (
-    <Accordion collapsible defaultOpenItems={running ? ['calls'] : []} className="min-w-0 text-sm">
+    <Accordion collapsible defaultOpenItems={[]} className="min-w-0 text-sm">
       <AccordionItem value="calls">
         <AccordionHeader size="small">
           <span className="inline-flex items-center gap-1.5 text-xs text-muted">
