@@ -21,8 +21,12 @@ export type DocConfig = {
 };
 
 const useStyles = makeStyles({
-  treeLink: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase200 },
-  treeCurrent: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold },
+  // 文档树：14px，长标题换行显示而不是截断，行与行之间留出点击空间。
+  treeItem: { height: 'auto', minHeight: '32px', paddingBlock: '5px', alignItems: 'flex-start', borderRadius: tokens.borderRadiusMedium },
+  treeMain: { whiteSpace: 'normal', minWidth: 0 },
+  treeLink: { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300 },
+  treeCurrent: { color: tokens.colorBrandForeground1, fontWeight: tokens.fontWeightSemibold, ':hover': { color: tokens.colorBrandForeground1 } },
+  treeItemCurrent: { backgroundColor: tokens.colorBrandBackground2, ':hover': { backgroundColor: tokens.colorBrandBackground2Hover } },
   crumbs: { marginBottom: tokens.spacingVerticalM },
   adjacent: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalL, marginTop: tokens.spacingVerticalXXXL },
   adjacentLink: { display: 'block', color: 'inherit', textDecorationLine: 'none', borderRadius: tokens.borderRadiusMedium },
@@ -31,15 +35,15 @@ const useStyles = makeStyles({
   nextHeader: { justifyItems: 'end' },
   tools: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tokens.spacingHorizontalXS, marginTop: tokens.spacingVerticalL, marginInlineStart: `calc(-1 * ${tokens.spacingHorizontalS})` },
   updated: { marginInlineStart: 'auto', color: tokens.colorNeutralForeground3 },
-  tocTitle: { display: 'block', marginBottom: tokens.spacingVerticalS, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightMedium },
-  tocList: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, listStyleType: 'none', margin: 0, padding: 0 },
+  tocTitle: { display: 'block', marginBottom: tokens.spacingVerticalM, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightSemibold, letterSpacing: '.02em' },
+  tocList: { display: 'flex', flexDirection: 'column', listStyleType: 'none', margin: 0, padding: 0 },
   tocLink: {
-    display: 'block', paddingBlock: '2px', paddingInline: '10px', fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300,
+    display: 'block', paddingBlock: '5px', paddingInline: '12px', fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300, overflowWrap: 'anywhere',
     borderInlineStartWidth: tokens.strokeWidthThick, borderInlineStartStyle: 'solid', borderInlineStartColor: tokens.colorNeutralStroke2,
   },
   tocActive: { borderInlineStartColor: tokens.colorBrandStroke1 },
-  tocLevel3: { paddingInlineStart: '22px' },
-  tocLevel4: { paddingInlineStart: '34px' },
+  tocLevel3: { paddingInlineStart: '24px' },
+  tocLevel4: { paddingInlineStart: '36px' },
   mobileToc: { marginTop: tokens.spacingVerticalL, borderRadius: tokens.borderRadiusMedium, border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}` },
   notice: { marginTop: tokens.spacingVerticalL },
 });
@@ -57,7 +61,7 @@ export function DocTree({ nodes, t, onNavigate }: { nodes: TreeNode[]; t: Transl
   useEffect(() => setOpen((current) => new Set([...current, ...wanted])), [wanted]);
   const render = (list: TreeNode[]) => list.map((node) => (
     <TreeItem key={node.url} value={node.url} itemType={node.children?.length ? 'branch' : 'leaf'}>
-      <TreeItemLayout>
+      <TreeItemLayout className={mergeClasses(styles.treeItem, node.current && styles.treeItemCurrent)} main={{ className: styles.treeMain }}>
         <Link appearance="subtle" href={node.url} aria-current={node.current ? 'page' : undefined} tabIndex={-1}
           className={mergeClasses(styles.treeLink, node.current && styles.treeCurrent)} onClick={onNavigate}>{node.title}</Link>
       </TreeItemLayout>
@@ -65,7 +69,7 @@ export function DocTree({ nodes, t, onNavigate }: { nodes: TreeNode[]; t: Transl
     </TreeItem>
   ));
   return (
-    <Tree aria-label={t('文档树')} size="small" openItems={open}
+    <Tree aria-label={t('文档树')} openItems={open}
       onOpenChange={(event, data: TreeOpenChangeData) => {
         // 点在文字（链接）上是打开文档、按回车也是打开文档，都不改展开状态；点箭头、按左右键才展开收起。
         if (data.type === 'Enter' || (data.type === 'Click' && (event.target as Element | null)?.closest('a'))) return;
@@ -192,12 +196,14 @@ function useActiveAnchor(items: TocItem[]) {
 
 function TocLinks({ items, active, onPick }: { items: TocItem[]; active?: string; onPick: (anchor: string) => void }) {
   const styles = useStyles();
+  // 缩进按本页最高一级标题算起：只有 ### 的页面不会整体缩进。
+  const top = Math.min(...items.map((item) => item.level));
   return (
     <ul className={styles.tocList}>
       {items.map((item) => (
         <li key={item.anchor}>
           <Link appearance={active === item.anchor ? undefined : 'subtle'} href={`#${item.anchor}`}
-            className={mergeClasses(styles.tocLink, item.level === 3 && styles.tocLevel3, item.level >= 4 && styles.tocLevel4, active === item.anchor && styles.tocActive)}
+            className={mergeClasses(styles.tocLink, item.level - top === 1 && styles.tocLevel3, item.level - top >= 2 && styles.tocLevel4, active === item.anchor && styles.tocActive)}
             aria-current={active === item.anchor ? 'location' : undefined} onClick={() => onPick(item.anchor)}>{item.label}</Link>
         </li>
       ))}
@@ -208,11 +214,16 @@ function TocLinks({ items, active, onPick }: { items: TocItem[]; active?: string
 // 右侧本页目录：左侧竖线，当前小节用品牌色竖线和文字标出。
 export function DocToc({ items, t }: { items: TocItem[]; t: Translate }) {
   const styles = useStyles();
-  const [active, setActive] = useActiveAnchor(items);
+  // 只显示最高两级标题（GitBook 的做法），长文的目录不再挤成一长条。
+  const shown = useMemo(() => {
+    const top = Math.min(...items.map((item) => item.level));
+    return items.filter((item) => item.level <= top + 1);
+  }, [items]);
+  const [active, setActive] = useActiveAnchor(shown);
   return (
     <nav aria-label={t('本页目录')}>
       <Caption1 className={styles.tocTitle}>{t('本页目录')}</Caption1>
-      <TocLinks items={items} active={active} onPick={setActive} />
+      <TocLinks items={shown} active={active} onPick={setActive} />
     </nav>
   );
 }

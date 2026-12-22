@@ -18,6 +18,7 @@ const useStyles = makeStyles({
   intro: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: tokens.spacingVerticalS, textAlign: 'center' },
   subtitle: { color: tokens.colorNeutralForeground3 },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalXXL, width: '100%', '@media (max-width: 860px)': { gridTemplateColumns: '1fr' } },
+  single: { gridTemplateColumns: '1fr', maxWidth: '40rem' },
   card: { padding: tokens.spacingHorizontalXXXL, gap: tokens.spacingVerticalL, '@media (max-width: 860px)': { padding: tokens.spacingHorizontalXL } },
   ai: { outline: `${tokens.strokeWidthThin} solid ${tokens.colorBrandStroke1}` },
   field: { width: '100%' },
@@ -56,7 +57,8 @@ export function Home({ data, t, onSearch, onSearchIntent }: { data: HomeData; t:
         <Title1 as="h1">{data.title}</Title1>
         <Body1 className={styles.subtitle}>{data.subtitle || t('选一种你习惯的方式开始。')}</Body1>
       </header>
-      <div className={styles.grid}>
+      {/* 没开 AI 问答时只留文档卡片，居中显示，不摆一张空卡片。 */}
+      <div className={mergeClasses(styles.grid, !data.askUrl && styles.single)}>
         <Card className={styles.card} size="large" aria-labelledby="nw-path-docs">
           <CardHeader
             image={<Avatar size={48} icon={<BookRegular />} color="neutral" aria-hidden />}
@@ -74,7 +76,7 @@ export function Home({ data, t, onSearch, onSearchIntent }: { data: HomeData; t:
                     <DocumentRegular fontSize={20} aria-hidden />
                     <span className={styles.rowText}>
                       <Text weight="semibold" className={styles.strong}>{section.title}</Text>
-                      {section.text && <Caption1 className={styles.ellipsis}>{section.text}</Caption1>}
+                      {section.text && section.text !== section.title && <Caption1 className={styles.ellipsis}>{section.text}</Caption1>}
                     </span>
                     <ChevronRightRegular aria-hidden />
                   </a>
@@ -87,41 +89,39 @@ export function Home({ data, t, onSearch, onSearchIntent }: { data: HomeData; t:
             {data.docCountText && <Caption1 className={styles.note}>{data.docCountText}</Caption1>}
           </CardFooter>
         </Card>
-        <Card className={mergeClasses(styles.card, styles.ai)} size="large" aria-labelledby="nw-path-ai">
-          <CardHeader
-            image={<Avatar size={48} icon={<ChatRegular />} color="brand" aria-hidden />}
-            header={<Subtitle1 as="h2" id="nw-path-ai">{t('拥抱 AI')}</Subtitle1>}
-            description={<Caption1 className={styles.note}>{t('直接提问，回答附上文档出处')}</Caption1>}
-          />
-          {data.askUrl ? (
-            <>
-              <form className={styles.ask} action={data.askUrl} method="get" onSubmit={(event) => { event.preventDefault(); ask(); }}>
-                <Input className={styles.field} size="large" name="q" autoComplete="off" contentBefore={<ChatRegular />} value={question}
-                  placeholder={t('问点什么，比如：怎么部署？')} aria-label={t('提问')} onChange={(_, value) => setQuestion(value.value)} />
-                <Button type="submit" appearance="primary" size="large" icon={<SendRegular />} aria-label={t('提问')} />
-              </form>
-              {data.suggestions.length > 0 && (
-                <>
-                  <div className={styles.suggestHead}><Text size={200} weight="semibold">{t('大家常问')}</Text><Caption1>{t('每天 03:00 更新')}</Caption1></div>
-                  <ul className={styles.list}>
-                    {data.suggestions.map((item) => (
-                      <li key={item.id}>
-                        <a className={styles.suggestion} href={`${data.askUrl}?s=${encodeURIComponent(item.id)}`}>
-                          <Text weight="semibold" className={styles.strong}>{item.question}</Text>
-                          {item.source && <Caption1>{t('来自')} · {item.source}</Caption1>}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              <CardFooter className={styles.footer}>
-                <Button as="a" appearance="primary" size="large" icon={<ChatRegular />} href={data.askUrl} data-home-choice="agent">{t('进入 AI 问答')}</Button>
-                <Caption1 className={styles.note}>{t('回答由 AI 生成，请以原文为准')}</Caption1>
-              </CardFooter>
-            </>
-          ) : <Body1 className={styles.note}>{t('站长还没有开启 AI 问答。')}</Body1>}
-        </Card>
+        {data.askUrl && (
+          <Card className={mergeClasses(styles.card, styles.ai)} size="large" aria-labelledby="nw-path-ai">
+            <CardHeader
+              image={<Avatar size={48} icon={<ChatRegular />} color="brand" aria-hidden />}
+              header={<Subtitle1 as="h2" id="nw-path-ai">{t('拥抱 AI')}</Subtitle1>}
+              description={<Caption1 className={styles.note}>{t('直接提问，回答附上文档出处')}</Caption1>}
+            />
+            <form className={styles.ask} action={data.askUrl} method="get" onSubmit={(event) => { event.preventDefault(); ask(); }}>
+              <Input className={styles.field} size="large" name="q" autoComplete="off" contentBefore={<ChatRegular />} value={question}
+                placeholder={t('问点什么，比如：怎么部署？')} aria-label={t('提问')} onChange={(_, value) => setQuestion(value.value)} />
+              <Button type="submit" appearance="primary" size="large" icon={<SendRegular />} aria-label={t('提问')} />
+            </form>
+            {data.suggestions.length > 0 && (
+              <>
+                <div className={styles.suggestHead}><Text size={200} weight="semibold">{t('大家常问')}</Text><Caption1>{t('每天 03:00 更新')}</Caption1></div>
+                <ul className={styles.list}>
+                  {data.suggestions.map((item) => (
+                    <li key={item.id}>
+                      <a className={styles.suggestion} href={`${data.askUrl}?s=${encodeURIComponent(item.id)}`}>
+                        <Text weight="semibold" className={styles.strong}>{item.question}</Text>
+                        {item.source && <Caption1>{t('来自')} · {item.source}</Caption1>}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <CardFooter className={styles.footer}>
+              <Button as="a" appearance="primary" size="large" icon={<ChatRegular />} href={data.askUrl} data-home-choice="agent">{t('进入 AI 问答')}</Button>
+              <Caption1 className={styles.note}>{t('回答由 AI 生成，请以原文为准')}</Caption1>
+            </CardFooter>
+          </Card>
+        )}
       </div>
     </div>
   );

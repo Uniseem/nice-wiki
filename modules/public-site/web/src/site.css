@@ -480,36 +480,50 @@ body[data-page="home"]:has(> .nw-paths) { background: var(--surface-secondary); 
 .nw-paths { flex: 1; display: flex; width: 100%; }
 #nw-home:not(:has(> .fui-FluentProvider)) { max-width: 48rem; margin: 0 auto; padding: 3rem 1.5rem; display: grid; gap: 1rem; }
 
-/* —— 文档页版式（Figma「公开站 / 文档页」）：60px 页头、280px 文档树、正文左右 64px、220px 本页目录。控件全部是 Fluent 组件，这里只排版 —— */
-.nw-site-header { background: var(--surface); backdrop-filter: none; border-bottom: 1px solid var(--separator); }
-.nw-header-inner { max-width: none; height: 60px; padding-inline: 2rem; gap: .75rem; }
-.nw-brand { font-size: 1rem; line-height: 1.375rem; font-weight: 500; letter-spacing: 0; gap: .625rem; }
-.nw-brand > img:not([src^="data:"]) { height: 1.75rem; }
-.nw-brand-mark { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; border-radius: 6px; background: var(--nw-brand-mark, var(--accent)); color: var(--accent-foreground); font-size: .875rem; font-weight: 500; line-height: 1; }
+/* —— 文档页版式（参照 GitBook）：页头和三栏都放在居中的 1440px 容器里；左侧文档树 288px，正文最宽 768px 居中，右侧本页目录 240px。
+   正文 16px、行高 1.75，标题有足够的上间距。控件全部是 Fluent 组件，这里只排版 —— */
+.nw-site-header { background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--separator); }
+.nw-header-inner { max-width: 1440px; height: 64px; margin-inline: auto; padding-inline: 1.5rem; gap: .75rem; }
+.nw-brand { font-size: 1.0625rem; line-height: 1.5rem; font-weight: 600; letter-spacing: 0; gap: .625rem; }
+.nw-brand > img:not([src^="data:"]) { height: 2rem; }
+.nw-brand-mark { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--nw-brand-mark, var(--accent)); color: var(--accent-foreground); font-size: 1rem; font-weight: 600; line-height: 1; }
 #nw-header:not(:has(> .fui-FluentProvider)) { gap: 1rem; font-size: .875rem; }
 
-.nw-reading-layout { max-width: none; gap: 0; }
-.nw-sidebar { top: 60px; width: 280px; max-height: calc(100dvh - 60px); align-self: stretch; padding: 1.5rem .5rem; border-inline-end: 1px solid var(--separator); }
-.nw-document { padding: 2.5rem 4rem 5rem; }
-.nw-article { max-width: 680px; margin-inline: 0; }
-.nw-document-title { margin: 0 0 1rem; font-size: 2.5rem; line-height: 3.25rem; font-weight: 700; letter-spacing: 0; }
-#nw-content.nw-prose { --nw-prose-size: 1rem; --nw-prose-leading: 1.375rem; color: var(--foreground); }
-#nw-content.nw-prose > p:first-child { color: var(--muted); }
-#nw-content.nw-prose p { margin-block: 1rem; }
-#nw-content.nw-prose h2 { margin: 1rem 0; font-size: 1.5rem; line-height: 2rem; font-weight: 500; letter-spacing: 0; }
-#nw-content.nw-prose h3 { margin: 1rem 0 .75rem; font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; letter-spacing: 0; }
-#nw-content.nw-prose h4 { margin: 1rem 0 .5rem; font-size: 1rem; line-height: 1.375rem; font-weight: 600; }
+.nw-reading-layout { max-width: 1440px; margin-inline: auto; padding-inline: 1.5rem; gap: 2.5rem; box-sizing: border-box; }
+.nw-sidebar { top: 64px; width: 288px; max-height: calc(100dvh - 64px); align-self: flex-start; padding: 1.5rem 0 2rem; overscroll-behavior: contain; scrollbar-width: thin; }
+.nw-document { padding: 2rem 0 5rem; }
+.nw-article { max-width: 768px; margin-inline: auto; }
+.nw-document-title { margin: 0 0 1.25rem; font-size: 2.25rem; line-height: 2.75rem; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+#nw-content.nw-prose { --nw-prose-size: 1rem; --nw-prose-leading: 1.75; color: var(--foreground); overflow-wrap: anywhere; }
+#nw-content.nw-prose > p:first-child { color: var(--muted); font-size: 1.125rem; line-height: 1.75; }
+#nw-content.nw-prose p { margin-block: .875rem; }
+#nw-content.nw-prose :is(ul, ol) { margin-block: .875rem; padding-inline-start: 1.5rem; }
+#nw-content.nw-prose li { margin-block: .25rem; }
+#nw-content.nw-prose li > p { margin-block: 0; }
+#nw-content.nw-prose h2 { margin: 2.5rem 0 1rem; font-size: 1.5rem; line-height: 2rem; font-weight: 650; letter-spacing: -.005em; }
+#nw-content.nw-prose h3 { margin: 2rem 0 .75rem; font-size: 1.25rem; line-height: 1.75rem; font-weight: 600; letter-spacing: 0; }
+#nw-content.nw-prose h4 { margin: 1.5rem 0 .5rem; font-size: 1.0625rem; line-height: 1.5rem; font-weight: 600; }
+#nw-content.nw-prose > :is(h2, h3, h4):first-child { margin-top: 0; }
+#nw-content.nw-prose :not(pre) > code { padding: .125rem .375rem; border-radius: 4px; background: var(--surface-secondary); font-size: .875em; }
+#nw-content.nw-prose blockquote { margin-block: 1rem; padding: .25rem 0 .25rem 1rem; border-inline-start: 3px solid var(--separator); color: var(--muted); }
+#nw-content.nw-prose img { max-width: 100%; height: auto; border-radius: 8px; }
+/* 表格放进横向滚动的容器里，窄屏不撑破版面。 */
+#nw-content.nw-prose table { display: block; max-width: 100%; overflow-x: auto; margin-block: 1.25rem; border-collapse: collapse; font-size: .9375rem; line-height: 1.6; }
+#nw-content.nw-prose :is(th, td) { min-width: 7rem; padding: .625rem .875rem; border: 1px solid var(--separator); vertical-align: top; text-align: start; }
+#nw-content.nw-prose th { background: var(--surface-secondary); font-weight: 600; }
+#nw-content.nw-prose :is(th, td) p { margin: 0; }
 
-#nw-content .code-block { position: relative; margin-block: 1rem; padding: 2.25rem 1rem 1rem; border-radius: 6px; background: var(--surface-secondary); }
-#nw-content .code-block pre { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: .875rem; line-height: 1.25rem; }
-#nw-content .code-block[data-language]::before { content: attr(data-language); position: absolute; inset-inline-start: 1rem; top: 1rem; font-family: var(--font-sans); font-size: .75rem; line-height: 1rem; color: var(--muted); opacity: 1 !important; inset-inline-end: auto; }
-#nw-content .code-block:not([data-language]), #nw-content .code-block[data-language="plaintext"] { padding-top: 1rem; }
+#nw-content .code-block { position: relative; margin-block: 1.25rem; padding: 2.5rem 1.25rem 1.25rem; border-radius: 8px; background: var(--surface-secondary); border: 1px solid var(--separator); }
+#nw-content .code-block pre { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: .875rem; line-height: 1.6; overflow-x: auto; }
+#nw-content .code-block[data-language]::before { content: attr(data-language); position: absolute; inset-inline-start: 1.25rem; top: .875rem; font-family: var(--font-sans); font-size: .75rem; line-height: 1rem; color: var(--muted); opacity: 1 !important; inset-inline-end: auto; }
+#nw-content .code-block:not([data-language]), #nw-content .code-block[data-language="plaintext"] { padding-top: 1.25rem; }
 #nw-content .code-block[data-language="plaintext"]::before { content: none; }
 
-.nw-toc-aside { top: 60px; width: 220px; max-height: calc(100dvh - 60px); padding: 2.5rem 1rem; }
+.nw-toc-aside { top: 64px; width: 240px; max-height: calc(100dvh - 64px); padding: 2rem 0; overscroll-behavior: contain; scrollbar-width: thin; }
 /* 无脚本时的退路内容：普通列表，不仿控件。 */
 :is(#nw-tree, #nw-toc, #nw-toc-mobile, #nw-doc-footer, #nw-crumbs) > nav :is(ul, ol) { margin: 0; padding-inline-start: 1rem; font-size: .875rem; line-height: 1.75; }
 #nw-tree > ul { padding-inline-start: 1rem; font-size: .875rem; line-height: 1.75; }
 #nw-tree > ul ul { padding-inline-start: 1rem; }
 #nw-crumbs > nav ol { display: flex; gap: .5rem; padding: 0; list-style: none; font-size: .75rem; color: var(--muted); }
-@media (max-width: 1023px) { .nw-document { padding: 2rem 1.25rem 4rem; } .nw-header-inner { padding-inline: 1rem; } }
+@media (max-width: 1279px) { .nw-reading-layout { gap: 2rem; } .nw-sidebar { width: 260px; } }
+@media (max-width: 1023px) { .nw-reading-layout { padding-inline: 1.25rem; } .nw-document { padding: 1.5rem 0 4rem; } .nw-header-inner { padding-inline: 1rem; } .nw-document-title { font-size: 1.875rem; line-height: 2.375rem; } }
