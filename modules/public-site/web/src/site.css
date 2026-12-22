@@ -525,5 +525,15 @@ body[data-page="home"]:has(> .nw-paths) { background: var(--surface-secondary); 
 #nw-tree > ul { padding-inline-start: 1rem; font-size: .875rem; line-height: 1.75; }
 #nw-tree > ul ul { padding-inline-start: 1rem; }
 #nw-crumbs > nav ol { display: flex; gap: .5rem; padding: 0; list-style: none; font-size: .75rem; color: var(--muted); }
+/* 页脚：和页头同宽的居中容器，上面一行站标 + 链接，下面一行版权；字号与正文辅助文字一致，不再放大站名。 */
+.nw-site-footer { background: var(--surface-secondary); border-top: 1px solid var(--separator); }
+.nw-footer-inner, .nw-footer-bottom { max-width: 1440px; padding-inline: 1.5rem; box-sizing: border-box; }
+.nw-footer-inner { align-items: center; padding-block: 1.75rem 1.25rem; }
+.nw-footer-brand { display: inline-flex; align-items: center; gap: .5rem; font-size: .9375rem; line-height: 1.5rem; font-weight: 600; letter-spacing: 0; color: var(--foreground); }
+.nw-footer-brand .nw-brand-mark { width: 1.5rem; height: 1.5rem; border-radius: 6px; font-size: .75rem; }
+.nw-footer-links { font-size: .875rem; line-height: 1.25rem; color: var(--muted); }
+.nw-footer-links a:hover, .nw-footer-bottom a:hover { color: var(--foreground); }
+.nw-footer-bottom { padding-top: 1.25rem; font-size: .8125rem; line-height: 1.25rem; color: var(--muted); }
+@media (max-width: 767px) { .nw-footer-inner { flex-direction: column; align-items: flex-start; gap: 1rem; padding-block: 1.5rem 1rem; } .nw-footer-bottom { align-items: flex-start; } .nw-footer-bottom > div { justify-content: flex-start; text-align: start; } }
 @media (max-width: 1279px) { .nw-reading-layout { gap: 2rem; } .nw-sidebar { width: 260px; } }
 @media (max-width: 1023px) { .nw-reading-layout { padding-inline: 1.25rem; } .nw-document { padding: 1.5rem 0 4rem; } .nw-header-inner { padding-inline: 1rem; } .nw-document-title { font-size: 1.875rem; line-height: 2.375rem; } }

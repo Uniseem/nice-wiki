@@ -38,15 +38,16 @@
 {{define "foot"}}
 {{if or .HasFooter (and (ne .Kind "home") (ne .Kind "ask"))}}<footer class="nw-site-footer mt-auto border-t border-separator">
   <div class="nw-footer-inner mx-auto w-full">
-    <a class="nw-footer-brand" href="{{.HomeURL}}">{{.SiteName}}</a>
-    <nav class="flex flex-wrap gap-x-8 gap-y-3 text-sm text-muted" aria-label="{{.T "文档"}}">
+    <a class="nw-footer-brand" href="{{.HomeURL}}">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-6 w-auto max-w-24 object-contain">{{else}}<span class="nw-brand-mark" aria-hidden="true">{{.MarkLetter}}</span>{{end}}<span>{{.SiteName}}</span></a>
+    <nav class="nw-footer-links flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="{{.T "文档"}}">
       {{if not .HomeIsDocument}}<a href="{{.HomeURL}}">{{.T "首页"}}</a>{{end}}
       {{if .AIEnabled}}<a href="{{.AskURL}}">{{.T "AI 问答"}}</a>{{end}}
+      <a class="inline-flex items-center gap-1.5" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">{{template "icon-code"}}{{.T "源代码"}}</a>
     </nav>
   </div>
   <div class="nw-footer-bottom mx-auto flex w-full flex-col items-center justify-between gap-3 text-sm text-muted sm:flex-row {{if and .AIEnabled (ne .Kind "ask")}}pb-24{{else}}pb-8{{end}}">
-    <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center sm:justify-start [&_a]:hover:text-foreground [&_a]:hover:underline">{{.Footer}}</div>
-    <a class="inline-flex items-center gap-1.5 hover:text-foreground" href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">{{template "icon-code"}}{{.T "源代码"}}</a>
+    <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center sm:justify-start [&_a]:hover:text-foreground [&_a]:hover:underline">{{if .Footer}}{{.Footer}}{{else}}© {{.SiteName}}{{end}}</div>
+    <span>{{.T "由 nice-wiki 驱动"}}</span>
   </div>
 </footer>{{end}}
 <div id="nw-islands" hidden data-config="{{.Config}}"></div>

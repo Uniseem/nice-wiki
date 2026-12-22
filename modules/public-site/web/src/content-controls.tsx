@@ -193,13 +193,18 @@ export function ContentControls({ page, t }: { page: unknown; t: Translate }) {
   );
 }
 
-// 长文读到下面时，左下角给一个“回到顶部”（右下角留给 AI 问答）；只在正文页、滚过两屏后出现。
+// 长文读到下面时，左下角给一个“回到顶部”（右下角留给 AI 问答）；只在正文页、滚过两屏后出现，页脚露出来后收起，不压住版权行。
 export function ToTop({ t }: { t: Translate }) {
   const styles = useStyles();
   const [shown, setShown] = useState(false);
   useEffect(() => {
     let frame = 0;
-    const update = () => { frame = 0; setShown(!!document.getElementById('nw-content') && window.scrollY >= window.innerHeight * 2); };
+    const update = () => {
+      frame = 0;
+      const footer = document.querySelector('.nw-site-footer');
+      const footerShown = !!footer && footer.getBoundingClientRect().top < window.innerHeight;
+      setShown(!!document.getElementById('nw-content') && window.scrollY >= window.innerHeight * 2 && !footerShown);
+    };
     const schedule = () => { frame ||= requestAnimationFrame(update); };
     addEventListener('scroll', schedule, { passive: true });
     return () => { removeEventListener('scroll', schedule); cancelAnimationFrame(frame); };

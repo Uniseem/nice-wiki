@@ -4,7 +4,7 @@ import {
   makeStyles, mergeClasses, tokens, type TreeOpenChangeData,
 } from '@fluentui/react-components';
 import { ArrowLeftRegular, ArrowRightRegular, CopyRegular, DismissRegular, DocumentRegular, EditRegular, GlobeRegular } from '@fluentui/react-icons';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { rememberLanguage } from './enhance';
 import type { Language, Translate } from './islands';
 
@@ -44,6 +44,13 @@ const useStyles = makeStyles({
   tocActive: { borderInlineStartColor: tokens.colorBrandStroke1 },
   tocLevel3: { paddingInlineStart: '24px' },
   tocLevel4: { paddingInlineStart: '36px' },
+  tocNav: { position: 'relative' },
+  tocParent: { color: tokens.colorNeutralForeground1 },
+  // 子目录收起 / 展开：高度在 0 和内容高度之间过渡（grid 0fr → 1fr）。
+  tocCollapse: { display: 'grid', gridTemplateRows: '0fr', transitionProperty: 'grid-template-rows', transitionDuration: tokens.durationNormal, transitionTimingFunction: tokens.curveEasyEase,
+    '@media (prefers-reduced-motion: reduce)': { transitionDuration: '0.01ms' } },
+  tocCollapseOpen: { gridTemplateRows: '1fr' },
+  tocCollapseInner: { minHeight: 0, overflow: 'hidden' },
   mobileToc: { marginTop: tokens.spacingVerticalL, borderRadius: tokens.borderRadiusMedium, border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke2}` },
   notice: { marginTop: tokens.spacingVerticalL },
 });
@@ -211,19 +218,76 @@ function TocLinks({ items, active, onPick }: { items: TocItem[]; active?: string
   );
 }
 
-// 右侧本页目录：左侧竖线，当前小节用品牌色竖线和文字标出。
+type TocNode = { item: TocItem; children: TocNode[] };
+
+// 把平铺的标题按级别排成树：每个标题挂在它前面最近的更高一级标题下面。
+function buildToc(items: TocItem[]) {
+  const roots: TocNode[] = [];
+  const stack: TocNode[] = [];
+  for (const item of items) {
+    const node = { item, children: [] };
+    while (stack.length && stack[stack.length - 1].item.level >= item.level) stack.pop();
+    (stack.length ? stack[stack.length - 1].children : roots).push(node);
+    stack.push(node);
+  }
+  return roots;
+}
+
+// 当前小节和它的各级上级：这些节点的子目录展开，其余收起。
+function activePath(nodes: TocNode[], active?: string): Set<string> {
+  for (const node of nodes) {
+    if (node.item.anchor === active) return new Set([node.item.anchor]);
+    const inner = activePath(node.children, active);
+    if (inner.size) return inner.add(node.item.anchor);
+  }
+  return new Set();
+}
+
+// 右侧本页目录（GitBook 式）：只展开正在读的章节，读到别的章节时自动收起上一节、展开这一节；
+// 当前小节用品牌色竖线和文字标出，目录比屏幕长时自动滚到当前小节。
 export function DocToc({ items, t }: { items: TocItem[]; t: Translate }) {
   const styles = useStyles();
-  // 只显示最高两级标题（GitBook 的做法），长文的目录不再挤成一长条。
-  const shown = useMemo(() => {
-    const top = Math.min(...items.map((item) => item.level));
-    return items.filter((item) => item.level <= top + 1);
-  }, [items]);
-  const [active, setActive] = useActiveAnchor(shown);
+  const tree = useMemo(() => buildToc(items), [items]);
+  const [active, setActive] = useActiveAnchor(items);
+  const path = useMemo(() => activePath(tree, active), [tree, active]);
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const aside = nav.current?.closest<HTMLElement>('.nw-toc-aside');
+    const link = nav.current?.querySelector<HTMLElement>('[aria-current="location"]');
+    if (!aside || !link || aside.scrollHeight <= aside.clientHeight) return;
+    // 等展开动画走完再算位置，只滚动目录自己，不动页面。
+    const timer = window.setTimeout(() => {
+      const box = aside.getBoundingClientRect();
+      const at = link.getBoundingClientRect();
+      if (at.top >= box.top + 48 && at.bottom <= box.bottom - 48) return;
+      aside.scrollTo({ top: aside.scrollTop + at.top - box.top - aside.clientHeight / 3, behavior: 'smooth' });
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+  const render = (nodes: TocNode[], depth: number) => (
+    <ul className={styles.tocList}>
+      {nodes.map(({ item, children }) => {
+        const current = active === item.anchor;
+        const open = path.has(item.anchor);
+        return (
+          <li key={item.anchor}>
+            <Link appearance={current ? undefined : 'subtle'} href={`#${item.anchor}`}
+              className={mergeClasses(styles.tocLink, depth === 1 && styles.tocLevel3, depth >= 2 && styles.tocLevel4, open && !current && styles.tocParent, current && styles.tocActive)}
+              aria-current={current ? 'location' : undefined} aria-expanded={children.length ? open : undefined} onClick={() => setActive(item.anchor)}>{item.label}</Link>
+            {children.length > 0 && (
+              <div className={mergeClasses(styles.tocCollapse, open && styles.tocCollapseOpen)} inert={!open}>
+                <div className={styles.tocCollapseInner}>{render(children, depth + 1)}</div>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
-    <nav aria-label={t('本页目录')}>
+    <nav aria-label={t('本页目录')} ref={nav} className={styles.tocNav}>
       <Caption1 className={styles.tocTitle}>{t('本页目录')}</Caption1>
-      <TocLinks items={shown} active={active} onPick={setActive} />
+      {render(tree, 0)}
     </nav>
   );
 }
