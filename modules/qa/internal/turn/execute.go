@@ -191,9 +191,27 @@ func runTurn(parent context.Context, op platform.OperationContext, turnID, curre
 	if _, err := takeState(ctx, op, turnID, lease, "generating"); err != nil {
 		return err
 	}
-	prompt, err := answerPrompt(ctx, op, question, resolved, answer.Materials{Overview: siteOverview, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}, conversation)
+	materials := answer.Materials{Overview: siteOverview, Page: page.EvidenceText, Evidence: "[]", Agent: true, Guide: guide.Content}
+	prompt, err := answerPrompt(ctx, op, question, resolved, materials, conversation)
 	if err != nil {
 		return err
+	}
+	// 自动压缩（照 pi）：整段上下文估算超过“回答模型窗口减预留”时，把较早的轮次写成摘要再重建提示。
+	// 摘要失败就照旧带原样历史，超出窗口的部分仍由 pi 循环从最早的轮次丢起。
+	if model, err := qaruntime.ResolveTaskModel(ctx, op, task); err == nil && resolved.Policy.CompactionEnabled && len(conversation.Messages) > 0 &&
+		piagent.ShouldCompact(piagent.EstimateTokens(prompt.Messages), model.ContextWindow) {
+		progress.emit(ctx, "compact", gen.AnswerStep{Key: gen.Understand, Status: gen.AnswerStepStatusRunning, Title: "压缩早期对话"})
+		compacted, err := history.Compact(ctx, op, conversation, task, profile, piagent.KeepRecent(model.ContextWindow))
+		status := gen.AnswerStepStatusDone
+		if err != nil {
+			status = gen.AnswerStepStatusSkipped
+		} else if compacted.SummaryUntil != conversation.SummaryUntil {
+			conversation = compacted
+			if prompt, err = answerPrompt(ctx, op, question, resolved, materials, conversation); err != nil {
+				return err
+			}
+		}
+		progress.emit(ctx, "compact", gen.AnswerStep{Key: gen.Understand, Status: status, Title: "压缩早期对话"})
 	}
 	// 保留原有问题快照字段；原生工具历史在独立列保存，后续轮次先复核来源再重放。
 	if err := saveModelText(ctx, op, turnID, prompt.Messages[len(prompt.Messages)-1].Content); err != nil {
@@ -347,9 +365,9 @@ func takeState(ctx context.Context, op platform.OperationContext, turnID, lease,
 	return record, tx.Commit()
 }
 
-// answerPrompt 保留原始历史；超出模型窗口时 pi 循环从最早的轮次丢起。
+// answerPrompt 带上会话摘要和摘要之后的原样历史；仍超出模型窗口时 pi 循环从最早的轮次丢起。
 func answerPrompt(ctx context.Context, op platform.OperationContext, question string, resolved ResolveTurnContextResult, materials answer.Materials, conversation history.Conversation) (answer.BuildAnswerPromptResult, error) {
-	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, GatewayHistory: conversation.ForGateway()})
+	return answer.BuildAnswerPrompt(ctx, op, answer.BuildAnswerPromptInput{Question: question, Memory: resolved.Memory, Materials: materials, Summary: conversation.Summary, GatewayHistory: conversation.ForGateway()})
 }
 
 // saveModelText 保留本轮问题快照；原生历史重放使用独立的agent_messages_json。

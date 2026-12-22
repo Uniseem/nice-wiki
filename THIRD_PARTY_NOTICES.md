@@ -55,7 +55,7 @@ ADR0005已批准的版本镜像依赖，固定github.com/go-git/go-git/v5 v5.16.
 
 ## pi Agent 循环（Go 移植）
 
-问答服务的 Agent 循环使用 [sky-valley/pi](https://github.com/sky-valley/pi) v1.10.38 的 `agent` 与 `ai` 包，作为 Go 模块依赖编译进服务，不复制修改源码，版本由各模块的 go.sum 锁定。它是 [earendil-works/pi](https://github.com/earendil-works/pi)（Mario Zechner 的 pi，MIT）的 Go 移植，MIT，Copyright (c) 2026 Sky Valley、Copyright (c) 2025 Mario Zechner。只用其中的工具调用循环；模型请求经本站模型网关执行，不使用其内置的模型供应方和编程工具。完整许可见 [pi Go 移植 MIT](docs/licenses/pi-go-MIT.txt)。间接依赖 golang.org/x/text（BSD-3-Clause）。
+问答服务的 Agent 循环使用 [sky-valley/pi](https://github.com/sky-valley/pi) v1.10.38 的 `agent` 与 `ai` 包，作为 Go 模块依赖编译进服务，不复制修改源码，版本由各模块的 go.sum 锁定。它是 [earendil-works/pi](https://github.com/earendil-works/pi)（Mario Zechner 的 pi，MIT）的 Go 移植，MIT，Copyright (c) 2026 Sky Valley、Copyright (c) 2025 Mario Zechner。只用其中的工具调用循环；模型请求经本站模型网关执行，不使用其内置的模型供应方和编程工具。问答的长对话自动压缩（`libs/platform/piagent/compaction.go`）照其 `coding/compaction.go` 改写：触发阈值、保留量、对话序列化规则和三段摘要提示词取自该文件，摘要请求同样走模型网关，检查点存进问答会话。完整许可见 [pi Go 移植 MIT](docs/licenses/pi-go-MIT.txt)。间接依赖 golang.org/x/text（BSD-3-Clause）。
 
 ## PageIndex 0.8.13
 

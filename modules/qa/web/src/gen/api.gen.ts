@@ -704,7 +704,7 @@ export interface components {
              * @default 15
              */
             recordRetentionDays: number;
-            /** @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。 */
+            /** @description 长对话自动压缩：上下文估算超过回答模型窗口减16384词元时，把较早轮次写成摘要，保留最近约2万词元原样历史；关闭时只从最早的轮次丢起 */
             compactionEnabled: boolean;
             /**
              * @description 兼容旧策略记录；问答使用模型默认窗口，此字段不约束执行。
