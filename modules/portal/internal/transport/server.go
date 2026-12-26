@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -201,15 +200,11 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request) {
 		Actor: platform.AuthContext{Kind: "visitor", SubjectID: "anonymous", SiteID: site, ExpiresAt: platform.Timestamp(deadline)},
 	}
 	headers := headerMap(r.Header)
-	var origins []string
-	if configured, err := url.Parse(a.config.PublicBaseURL); err == nil && configured.Host != "" {
-		origins = []string{configured.Scheme + "://" + configured.Host}
-	}
 	runtime := &portal.ProxyRuntime{
 		SiteID: a.currentSite(r.Context()), ValidateBeaconBody: a.validateBeaconBody, Registry: a.registry, Dependencies: a.config.Dependencies, SigningKey: a.signingKey, DelegationKey: a.delegationKey,
 		Issuer: moduleName, Request: r, Body: body, Query: r.URL.RawQuery, Headers: headers,
 		Writer: w, Runtime: a.runtime, Identity: a.identity,
-		ConfiguredOrigins: origins, TrustedProxyCIDRs: a.config.TrustedProxyCIDRs, Countries: a.countries,
+		TrustedProxyCIDRs: a.config.TrustedProxyCIDRs, Countries: a.countries,
 	}
 	runtime.Anchors = a.anchors
 	if a.budgetKey.KeyID != "" {

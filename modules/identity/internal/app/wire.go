@@ -38,12 +38,7 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		return nil, err
 	}
 	openedEpoch := view.DataEpoch
-	origin, err := lifecycle.CanonicalPublicOrigin(config.PublicBaseURL)
-	if err != nil {
-		store.Close()
-		return nil, err
-	}
-	application, err := transport.NewApplication(config, anchors, runtimeAuthority, store, openedEpoch, identity.SessionRuntime{Key: key, Anchors: anchors, PublicOrigin: origin})
+	application, err := transport.NewApplication(config, anchors, runtimeAuthority, store, openedEpoch, identity.SessionRuntime{Key: key, Anchors: anchors})
 	if err != nil {
 		store.Close()
 		return nil, err

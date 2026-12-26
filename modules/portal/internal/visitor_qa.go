@@ -148,12 +148,7 @@ func analyticsVisitor(runtime *ProxyRuntime) (_ string, caught error) {
 	}
 	id := platform.NewIdentifier()
 	signature := try.Value(sign(id))
-	secure := false
-	for _, origin := range runtime.ConfiguredOrigins {
-		if strings.HasPrefix(origin, "https://") {
-			secure = true
-		}
-	}
+	secure := secureCookie(runtime.Request)
 	http.SetCookie(runtime.Writer, &http.Cookie{Name: "nw_visitor", Value: id + "." + signature, Path: "/", MaxAge: 180 * 24 * 3600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 	return id, nil
 }

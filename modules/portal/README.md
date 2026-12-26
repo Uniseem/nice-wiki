@@ -45,31 +45,11 @@
 
 只读范围可以浏览文档、草稿、发布历史、站点设置、语言和索引状态。读写范围增加文档编辑、移动、发布以及站点、语言和问答设置操作。模型供应方密钥和 MCP 令牌由超管在后台管理。
 
-### HTTPS 反向代理
+### HTTP 与 HTTPS 反向代理
 
-Wiki 服务监听回环地址，`--public-url` 填客户端实际访问的 HTTPS 地址。反代整个站点时，MCP 地址就是公开站点地址加 `/mcp`。保留客户端的 `Host`、`Authorization` 和 MCP 协议头。
+同一端口可以从多个域名或 IP 访问。代理可改写 `Host`，无需配置 `--public-url` 或传递特定转发头。MCP 客户端使用当前访问地址加 `/mcp`。请保留 `Authorization` 和 MCP 协议头，公网使用 HTTPS。身份服务仍核对签名、会话和 CSRF 令牌。
 
-```sh
-./nice-wiki --listen 127.0.0.1:8080 --public-url https://wiki.example.com --data-dir ./nice-wiki-data
-```
-
-在 Nginx 的 HTTPS 站点中，可以用以下配置转发 Wiki 和 MCP。若已有站点反代，将相关头部和超时配置合并即可。
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8080;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-Host $http_host;
-    proxy_set_header Authorization $http_authorization;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_buffering off;
-    proxy_cache off;
-    proxy_read_timeout 60s;
-}
-```
-
-代理重写 `Host` 时，用 `--trusted-proxy-cidr 127.0.0.1/32`（同机代理示例）登记直连代理的网段，并让代理用公开域名和端口**覆盖** `X-Forwarded-Host`，同时转发 `X-Forwarded-For`。这个参数也启用访客限流的真实地址识别。分服务部署可使用入口的 `NW_TRUSTED_PROXY_CIDRS`。令牌在两种代理模式下都通过同一个 `Authorization` 头传递。
+要按真实访客地址限流，用 `--trusted-proxy-cidr` 指定直连代理的网段，让代理覆盖 `X-Forwarded-For`。分服务部署可使用入口的 `NW_TRUSTED_PROXY_CIDRS`。示例见 [Docker 部署](../../deploy/docker.md)。
 
 ### 部署文件
 

@@ -76,7 +76,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op OperationContext, input Reg
 **步骤**
 
 1. 匿名凭证动作只接受已认证portal，回执/claim主体固定service portal/system，清可选用户proof；cookie或委托变化不改变同op幂等作用域
-2. portal固定Origin与签名网络作用域由入口建立；以规范账号名调用guard begin action=bootstrap，不新增初始化码/MFA/邮箱
+2. 浏览器来源检查与签名网络作用域由入口建立；以规范账号名调用guard begin action=bootstrap，不新增初始化码/MFA/邮箱
 3. 两次口令一致且HashPassword；site-config未初始化且尚无协调站点才可首次注册
 4. control.db先持久不可逆bootstrap_claim reserved：固定原operation/caller/actor/HMAC/keyId/dataEpoch/accountId/siteId；同原op同epoch可续未决，异请求或换epochConflict
 5. 在本域账号互斥和active事务内核对从无账户，写唯一superadmin、凭据/功能、session与安全回执/outbox；guard authenticated成功后提交
@@ -1738,7 +1738,7 @@ func WithSessionCursorKey(ctx context.Context, key platform.SigningKey) context.
 
 - 级别：参考
 - 文件：`modules/identity/internal/session_service.go`
-- 作用：注入受信会话签名、公钥表与固定公开Origin
+- 作用：注入受信会话签名与公钥表
 
 ```go
 func WithSessionRuntime(ctx context.Context, runtime SessionRuntime) context.Context
@@ -1754,7 +1754,7 @@ func WithSessionRuntime(ctx context.Context, runtime SessionRuntime) context.Con
 
 **步骤**
 
-1. 仅启动装配可提供SessionRuntime，不读取请求中的密钥、信任锚或公开Origin
+1. 仅启动装配可提供SessionRuntime，不读取请求中的密钥或信任锚
 
 **错误**
 
@@ -2170,7 +2170,7 @@ func VerifySessionCSRF(ctx context.Context, op OperationContext, input VerifySes
 
 **步骤**
 
-1. 只接受已经验明的portal服务调用方；固定Origin由启动配置注入，与输入Origin精确匹配
+1. 只接受已验明的 portal 调用方。入口负责浏览器来源检查，登录会话不绑定部署域名
 2. 平台验签access，并在同一只读事务核对access摘要、session/account/site、session/credential/permission版本、auth/data epoch、未撤销与访问/绝对期限；若输入sessionId存在必须匹配
 3. 只允许active账户；常量时间核对独立CSRF secret的SHA256摘要，不接受cookie与header自比；成功返回当前访问期限
 
@@ -3663,7 +3663,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 - 授权：permission：service；rule：进程启动控制面；Health/Ready为匿名安全状态；业务路由仍各自鉴权，初始化不调用模型
 - 并发：装配单flight；ready前不接受业务；不共享DB或执行外域算法
 - 幂等：启动重入按journal和epoch恢复，不新建paid operation
-- 依赖：`identity.ObserveSuperadminResetFile`、`identity.RelayOutbox`、`platform.ReadRuntime`、`identity.OpenDatabase`、`identity.RunMigrations`、`identity.EnsureOutbox`、`identity.RecoverJournal`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`identity.WithSessionRuntime`、`identity.WithLoginRuntime`、`identity.WithRegistrationRuntime`、`platform.CanonicalPublicOrigin`、`platform.NewServiceHandler`、`identity.NewApplication`、`identity.InstallBackgroundTasks`、`platform.ValidatePrivatePath`
+- 依赖：`identity.ObserveSuperadminResetFile`、`identity.RelayOutbox`、`platform.ReadRuntime`、`identity.OpenDatabase`、`identity.RunMigrations`、`identity.EnsureOutbox`、`identity.RecoverJournal`、`platform.NewSiteConfigClient`、`platform.NewRequestValidator`、`identity.WithSessionRuntime`、`identity.WithLoginRuntime`、`identity.WithRegistrationRuntime`、`platform.NewServiceHandler`、`identity.NewApplication`、`identity.InstallBackgroundTasks`、`platform.ValidatePrivatePath`
 - 其他依赖说明：本域implementation全部x-handler；本域journal恢复函数；site-config.readRuntimeState（本域site-config读取自身权威）；本域无独立web/UI；内部Go API继续由identity OpenAPI生成，portal浏览器认证副本由portal OpenAPI x-browser-auth-adapters与Browser*类型合成，禁止将内部token响应类型直接供浏览器
 
 ## identity.Serve

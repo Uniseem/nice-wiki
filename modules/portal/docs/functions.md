@@ -190,10 +190,7 @@ func AssertSameOrigin(input AssertSameOriginInput) (AssertSameOriginResult, erro
 
 **步骤**
 
-1. 解析完整 Origin
-2. 按 scheme/host/port 规范比较
-3. 拒绝缺失或不匹配的写入 Origin
-4. 规范化scheme/主机/有效端口，IPv6用方括号与net.JoinHostPort；Host显式默认端口与省略默认端口等价
+1. 检查浏览器报告的跨站上下文。代理可重写 Host，无需指定部署域名或转发头
 
 **错误**
 
@@ -579,7 +576,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 3. 路由标记x-admission的公开AI请求：从可信代理链取访客地址（只在内存），携访客会话、动作与请求摘要调用traffic-guard:createAdmission；拒绝返回429/403与retryAfter或挑战要求，通过则附X-Admission-Permit头
 4. ForwardRequest以本服务断言与委托证明转发；StreamResponse有背压地回传（SSE与Range透传），失败经MapUpstreamFailure映射
 5. RedactRequest生成最小访问字段；管理与安全相关路由经EmitAccessAudit登记审计
-6. 账户权限写请求检查CSRF；anonymous凭证登录/刷新和公开请求仍要求固定部署Origin但不要求有效access，避免过期令牌阻断refresh
+6. 账户权限写请求检查 CSRF，匿名登录、刷新和公开请求按浏览器来源校验，不要求有效 access
 7. 用户proof只用专用委托密钥，服务HTTP断言仍使用服务密钥，两个用途不互换
 8. 仅静态identity POST四操作适配认证；浏览器刷新严格空对象，从nw_refresh构造内部秘密正文后重算bytes/hash，匿名refresh不签用户proof
 9. 登录/首次注册只用platform.PrivateNetworkScopes从真实socket及受信CIDR代理链派生当前+前一UTC日网络HMAC，更新受信op后由服务断言签入LoginNetworkScopes；不记录地址或接受浏览器scope
@@ -587,7 +584,7 @@ func ProxyRequest(ctx context.Context, op OperationContext, input ProxyRequestIn
 11. 当前设备撤销只用ResolveAuthContext的权威sessionId传入响应适配；非当前设备不删除cookie
 12. 匿名traffic-guard调用只从真实连接/部署信任链生成站点隔离30日预算范围；当前/前期预算key最多两把，未配置站点/key失败关闭，不用HTTP签名key默默替代预算pepper
 13. 仅analytics:ingestBeacon匿名公开路由：以启动装配的严格公开schema校验实际正文，2048字节上限；用唯一可信代理解析与真实HTTP User-Agent覆写来源，写当前epoch并重算签名正文hash。转固定/v1/internal/beacons，仅本机portal纯服务身份，禁止转浏览器身份或原IP日志。
-14. 匿名问答和风控接口含读取及SSE统一no-store/Cross-Origin-Resource-Policy:same-origin；存在Sec-Fetch-Site时只接受same-origin，存在Origin时核对配置来源和入口Host。原会话、挑战、签名准入及网络限额继续校验。
+14. 匿名问答和风控接口含读取及SSE统一no-store/Cross-Origin-Resource-Policy:same-origin；存在Sec-Fetch-Site时只接受same-origin，不要求入口 Host 与站点公开地址一致。原会话、挑战、签名准入及网络限额继续校验。
 
 **错误**
 
@@ -1303,7 +1300,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 3. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE
 4. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
 5. 启动后按implementation.json backgroundTasks登记的周期运行后台函数；维护期间暂停业务循环
-6. 装配IdentityAuthResolver与CSRFVerifier；可信Origin只来自platform.ServiceConfig.publicBaseURL，不从请求Host反推
+6. 装配IdentityAuthResolver与CSRFVerifier，公开地址仅用于站点链接，不限定访问域名
 7. 分别加载服务断言与delegationKeyRef专用委托签名引用；委托keyId必须在portalDelegationKeys登记，缺失失败关闭
 8. 完整本域handler覆盖未齐时NewApplication明确DEPENDENCY_UNAVAILABLE，禁止用默认503占位handler或固定Ready成功冒充完整服务；TrustedProxyCIDRs只从受信ServiceConfig注入
 9. 入口公开基址必须经platform.NormalizePublicURL校验；https为默认，显式AllowLocalHTTP只开放loopback本地HTTP；cookie仍为Secure
@@ -1616,7 +1613,7 @@ func (a *Application) proxyHandler(w http.ResponseWriter, r *http.Request)
 **步骤**
 
 1. 读取有限正文/查询及入口标识，受信epoch与30秒deadline由进程建立
-2. Origin白名单只取固定部署PublicBaseURL；注入真实socket请求与受信TrustedProxyCIDRs
+2. 按请求确定会话 Cookie 的 Secure 属性。可信代理网段仅用于识别访客地址
 3. 调用ProxyRequest并只在响应尚未开始时写Problem，已写出的cookie/body不再追加第二个错误响应
 
 **错误**

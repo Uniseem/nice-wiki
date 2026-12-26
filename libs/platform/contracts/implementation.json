@@ -4512,20 +4512,12 @@
         {
           "id": "platform.NormalizePublicURL",
           "name": "NormalizePublicURL",
-          "signature": "func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error)",
+          "signature": "func NormalizePublicURL(raw string) (string, error)",
           "inputs": [
             {
               "name": "raw",
               "type": "string",
               "description": "受信部署URL",
-              "constraints": [
-                "受信装配或调用边界"
-              ]
-            },
-            {
-              "name": "allowLocalHTTP",
-              "type": "bool",
-              "description": "受信loopback HTTP开关",
               "constraints": [
                 "受信装配或调用边界"
               ]
@@ -4551,69 +4543,8 @@
           ],
           "purpose": "统一公开地址与国际域名规范",
           "steps": [
-            "IDNA Lookup规范域名，IPv6和默认端口统一；仅HTTPS或显式loopback HTTP",
+            "规范公开链接的 HTTP 或 HTTPS 地址，统一 IDNA 域名、IPv6 和默认端口",
             "拒credential/query/fragment/控制字符、连续斜杠和路径穿越，保留basePath；拒绝解码后连续斜杠，避免下游根相对链接成为协议相对URL"
-          ],
-          "errors": [
-            {
-              "code": "VALIDATION",
-              "when": "输入不符合边界",
-              "retryable": false
-            },
-            {
-              "code": "DEPENDENCY_UNAVAILABLE",
-              "when": "基础依赖不可用",
-              "retryable": true
-            },
-            {
-              "code": "INTEGRITY_ERROR",
-              "when": "持久规格或载荷损坏",
-              "retryable": false
-            }
-          ],
-          "sideEffects": [],
-          "authorization": "平台受信调用",
-          "concurrency": "无共享可写业务状态，可并发",
-          "idempotency": "纯转换或按调用上下文执行，不改变业务费用根",
-          "dependencies": [],
-          "resources": [],
-          "contract": "reference"
-        },
-        {
-          "id": "platform.CanonicalPublicOrigin",
-          "name": "CanonicalPublicOrigin",
-          "signature": "func CanonicalPublicOrigin(publicBaseURL string) (string, error)",
-          "inputs": [
-            {
-              "name": "publicBaseURL",
-              "type": "string",
-              "description": "已边界校验规范的部署地址",
-              "constraints": [
-                "受信装配来源"
-              ]
-            }
-          ],
-          "outputs": [
-            {
-              "name": "origin",
-              "type": "string",
-              "description": "规范scheme://Host",
-              "constraints": [
-                "失败结果无效"
-              ]
-            },
-            {
-              "name": "error",
-              "type": "error",
-              "description": "安全失败",
-              "constraints": [
-                "失败结果无效"
-              ]
-            }
-          ],
-          "purpose": "CanonicalPublicOrigin公共适配",
-          "steps": [
-            "从受信规范URL去basePath提取Origin，不从Host请求头猜测，不重复引入另一套IDNA策略"
           ],
           "errors": [
             {

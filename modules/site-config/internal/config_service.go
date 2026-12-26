@@ -213,10 +213,10 @@ type ValidateSiteConfigResult struct {
 	Valid bool `json:"valid"`
 }
 
-// NormalizeBaseURL 将受信能力传给平台统一URL/IDNA边界，不手造URL解析机制。
+// NormalizeBaseURL 统一使用平台的公开链接规则。
 func NormalizeBaseURL(input NormalizeBaseURLInput) (_ NormalizeBaseURLResult, caught error) {
 	defer try.Return(&caught)
-	normalized := try.Value(lifecycle.NormalizePublicURL(input.URL, input.AllowLocalHTTP))
+	normalized := try.Value(lifecycle.NormalizePublicURL(input.URL))
 	return NormalizeBaseURLResult{Normalized: normalized}, nil
 }
 

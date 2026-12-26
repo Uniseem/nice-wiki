@@ -2,7 +2,7 @@
 
 本文件由 `make docs` 从 [implementation.json](../contracts/implementation.json) 生成，不手改；先改合同再重新生成。类型字段见 [types.json](../contracts/types.json)，公共类型见 [common.schema.json](../../../contracts/common.schema.json)。
 
-共 132 个函数：约束 18 个，参考 114 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
+共 131 个函数：约束 18 个，参考 113 个。约束函数（HTTP 处理、事件转发/订阅/处理、任务执行与启动入口）按合同的名称、签名和行为实现；参考函数是建议拆分，实现时可增删改名，模块交付时同步合同。
 
 实现尺度见 [ADR0006](../../../docs/adr/0006-implementation-scope.md)：各函数输入输出的通用约束句、错误表中的通用错误码与步骤末尾的通用句（schema、截止与取消、dataEpoch 与屏障）是调用链整体保证，由入口与 libs/platform 一次满足，不在每个函数重复实现；只实现函数特有的步骤与授权规则。默认不写测试。
 
@@ -2748,7 +2748,7 @@ func LoadServiceConfig(args []string, env []string) (ServiceConfig, error)
 - 作用：统一公开地址与国际域名规范
 
 ```go
-func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error)
+func NormalizePublicURL(raw string) (string, error)
 ```
 
 **输入**
@@ -2756,7 +2756,6 @@ func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error)
 | 名称 | 类型 | 说明 | 约束 |
 |---|---|---|---|
 | `raw` | `string` | 受信部署URL | 受信装配或调用边界 |
-| `allowLocalHTTP` | `bool` | 受信loopback HTTP开关 | 受信装配或调用边界 |
 
 **输出**
 
@@ -2767,47 +2766,8 @@ func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error)
 
 **步骤**
 
-1. IDNA Lookup规范域名，IPv6和默认端口统一；仅HTTPS或显式loopback HTTP
+1. 规范公开链接的 HTTP 或 HTTPS 地址，统一 IDNA 域名、IPv6 和默认端口
 2. 拒credential/query/fragment/控制字符、连续斜杠和路径穿越，保留basePath；拒绝解码后连续斜杠，避免下游根相对链接成为协议相对URL
-
-**错误**
-
-- `VALIDATION`：输入不符合边界（不可重试）
-- `DEPENDENCY_UNAVAILABLE`：基础依赖不可用（可重试）
-- `INTEGRITY_ERROR`：持久规格或载荷损坏（不可重试）
-
-- 副作用：无
-- 授权：平台受信调用
-- 并发：无共享可写业务状态，可并发
-- 幂等：纯转换或按调用上下文执行，不改变业务费用根
-- 依赖：无
-
-## platform.CanonicalPublicOrigin
-
-- 级别：参考
-- 文件：`libs/platform/lifecycle/config.go`
-- 作用：CanonicalPublicOrigin公共适配
-
-```go
-func CanonicalPublicOrigin(publicBaseURL string) (string, error)
-```
-
-**输入**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `publicBaseURL` | `string` | 已边界校验规范的部署地址 | 受信装配来源 |
-
-**输出**
-
-| 名称 | 类型 | 说明 | 约束 |
-|---|---|---|---|
-| `origin` | `string` | 规范scheme://Host | 失败结果无效 |
-| `error` | `error` | 安全失败 | 失败结果无效 |
-
-**步骤**
-
-1. 从受信规范URL去basePath提取Origin，不从Host请求头猜测，不重复引入另一套IDNA策略
 
 **错误**
 

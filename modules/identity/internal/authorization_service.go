@@ -333,13 +333,11 @@ type VerifySessionCSRFResult struct {
 	ExpiresAt platform.Timestamp `json:"expiresAt"`
 }
 
-// VerifySessionCSRF 绑定固定Origin、已验签access与当前会话的独立CSRF摘要。
+// VerifySessionCSRF 核对已验签 access 与当前会话的独立 CSRF 摘要。
 func VerifySessionCSRF(ctx context.Context, op platform.OperationContext, input VerifySessionCSRFInput) (_ VerifySessionCSRFResult, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.CallerService != "portal", platform.CodeForbidden, false, "CSRF校验仅允许portal")
 	runtime := try.Value(sessionRuntimeFromContext(ctx))
-	try.RejectIf(runtime.PublicOrigin == "", platform.CodeDependencyUnavailable, true, "固定公开Origin尚未装配")
-	try.RejectIf(input.Origin != runtime.PublicOrigin, platform.CodeForbidden, false, "请求Origin不匹配")
 	store, ok := identityStoreFromContext(ctx)
 	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "CSRF私有存储尚未装配")
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})

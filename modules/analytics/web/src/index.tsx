@@ -1,6 +1,6 @@
 import { Button, DialogHeader, Drawer, Icon, SegmentedControl, SegmentedControlItem, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Token, VStack } from '@ui/kit';
 import { ArrowDownloadRegular as ArrowDownToLine, DataBarVerticalRegular as ChartColumn, CheckmarkCircleRegular as CircleCheck, ErrorCircleRegular as CircleExclamation, ShieldCheckmarkRegular as ShieldCheck } from '@fluentui/react-icons';
-import { api, apiClient, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, PageTabs, Panel, SelectInput, TextInput, useHasGrant, usePageTab, t } from '@ui';
+import { api, apiClient, newKey, Details, EmptyBlock, ErrorBlock, fmtDateTime, fmtNumber, LoadingBlock, MiniStat, Mono, notify, PageHeader, PageTabs, Panel, SelectInput, TextInput, useHasGrant, usePageTab, t } from '@ui';
 import { useEffect, useMemo, useState } from 'react';
 import Visitors from './Visitors';
 import { createAnalyticsClient, problemText, type AuditResult, type ExportKind, type LoadStatisticsResult } from './client';
@@ -107,7 +107,7 @@ export default function AnalyticsPage() {
 
 async function download(kind: ExportKind, from: string, to: string) {
   try {
-    const exported = await client.RequestExport({ kind, from, to, operationId: crypto.randomUUID() }, new AbortController().signal);
+    const exported = await client.RequestExport({ kind, from, to, operationId: newKey() }, new AbortController().signal);
     await client.DownloadAuthorizedExport({ exportId: exported.exportId, kind: exported.kind }, new AbortController().signal);
     notify.success(t('已导出'), t('链接到期：{0}', fmtDateTime(exported.expiresAt)));
   } catch (problem) {

@@ -59,26 +59,13 @@ func ProxyRequest(ctx context.Context, op platform.OperationContext, input Proxy
 
 	requestHasSession := cookieValue(runtime.Request, "nw_sid") != ""
 	isWrite := input.Method != http.MethodGet && input.Method != http.MethodHead
-	origin := runtime.Request.Header.Get("Origin")
-	// 公开问答及挑战接口只供本站页面使用；读取/SSE同样拒绝跨站浏览器上下文。
-	// 无Fetch Metadata的非浏览器客户端仍需通过原有来源、身份、挑战和额度检查。
-	if publicAI {
-		fetchSite := runtime.Request.Header.Get("Sec-Fetch-Site")
-		try.RejectIf(fetchSite != "" && fetchSite != "same-origin", platform.CodeForbidden, false, "问答接口只接受本站页面请求")
-	}
-	// 写入请求必须带完整且同源的 Origin；带会话的读取请求在浏览器同源 GET
-	// 不发送 Origin 时放行，带了 Origin 就必须同源（会话 cookie 为 SameSite=Strict）。
-	if isWrite || ((requestHasSession || publicAI) && origin != "") {
-		if _, err := AssertSameOrigin(AssertSameOriginInput{
-			Origin: origin, Host: PublicRequestHost(runtime.Request, runtime.TrustedProxyCIDRs), ConfiguredOrigins: runtime.ConfiguredOrigins,
-		}); err != nil {
-			return ProxyRequestResult{}, platform.NewError(platform.CodeForbidden, false, "请求来源不受信任")
-		}
+	if isWrite || publicAI || (requestHasSession && runtime.Request.Header.Get("Origin") != "") {
+		try.Check(AssertSameOrigin(runtime.Request))
 	}
 	if requestHasSession && isWrite && route.Definition.Permission.Permission != "anonymous" {
 		// 合同只定义 X-CSRF-Token 请求头，由 identity 核对其与会话绑定；
 		// 没有可供双提交比对的独立 CSRF cookie，不再拿请求头与自身比较。
-		try.Value(VerifyCSRF(WithProxyRuntime(withOrigin(ctx, origin), runtime), op, VerifyCSRFInput{
+		try.Value(VerifyCSRF(ctx, op, VerifyCSRFInput{
 			Supplied: runtime.Request.Header.Get("X-CSRF-Token"),
 			Cookies:  SessionCookies{SessionToken: cookieValue(runtime.Request, "nw_sid")},
 		}))
@@ -274,7 +261,7 @@ func StreamResponse(ctx context.Context, op platform.OperationContext, input Str
 		var body []byte
 		var cookies []*http.Cookie
 		var err error
-		secure := secureCookie(runtime.ConfiguredOrigins)
+		secure := secureCookie(runtime.Request)
 		if currentRevocation {
 			body, cookies, err = adaptSessionRevocation(response, secure)
 		} else {
@@ -383,13 +370,25 @@ func responseHeaderAllowed(name string) bool {
 	}
 }
 
-func secureCookie(origins []string) bool {
-	if len(origins) == 0 {
+// 代理终止 TLS 时以浏览器提交的协议为先。转发头只影响 Cookie 标志，不参与授权。
+func secureCookie(r *http.Request) bool {
+	if r.TLS != nil {
 		return true
 	}
-	for _, origin := range origins {
-		if strings.HasPrefix(origin, "https://") {
-			return true
+	for _, name := range []string{"Origin", "Referer"} {
+		if u, err := url.Parse(r.Header.Get(name)); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+			return u.Scheme == "https"
+		}
+	}
+	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	if strings.EqualFold(strings.TrimSpace(proto), "https") {
+		return true
+	}
+	first, _, _ := strings.Cut(r.Header.Get("Forwarded"), ",")
+	for part := range strings.SplitSeq(first, ";") {
+		key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && strings.EqualFold(key, "proto") {
+			return strings.EqualFold(strings.Trim(value, "\""), "https")
 		}
 	}
 	return false

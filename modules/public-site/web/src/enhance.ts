@@ -1,3 +1,4 @@
+import { newKey } from '@ui/key';
 import type { Config, Language } from './islands';
 import { mountAnnotations } from '@ui/annotation-layer';
 
@@ -43,7 +44,7 @@ function beacon(from?: { referrer: string; elapsedMs: number }) {
   if (!from) try { referrer = new URL(document.referrer).hostname; } catch { /* 无来源 */ }
   if (/^[0-9.]+$/.test(referrer) || referrer.includes(':')) referrer = '';
   const payload = {
-    beaconId: crypto.randomUUID().split('-').join(''), documentId, locale: document.body.dataset.locale, eventType: 'page-view', status: 200,
+    beaconId: newKey(), documentId, locale: document.body.dataset.locale, eventType: 'page-view', status: 200,
     elapsedMs: Math.min(60000, Math.round(from?.elapsedMs ?? performance.now())), referrerDomain: referrer, userAgent: navigator.userAgent.slice(0, 1000),
   };
   fetch('/v1/beacons', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': payload.beaconId }, body: JSON.stringify(payload) }).catch(() => {});

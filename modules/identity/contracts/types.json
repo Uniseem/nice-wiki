@@ -1610,7 +1610,7 @@
         },
         "origin": {
           "type": "string",
-          "description": "Origin",
+          "description": "兼容旧版入口传入的来源，域名不参与会话鉴权",
           "minLength": 1,
           "maxLength": 512
         },
@@ -1623,8 +1623,7 @@
       },
       "required": [
         "accessToken",
-        "csrfToken",
-        "origin"
+        "csrfToken"
       ]
     },
     "VerifySessionCSRFResult": {

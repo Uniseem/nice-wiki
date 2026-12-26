@@ -339,11 +339,6 @@ type NormalizeForwardHeadersInput struct {
 }
 type NormalizeForwardHeadersResult struct{ Headers HeaderMap }
 type SessionCookies struct{ SessionToken, CSRFCookie string }
-type AssertSameOriginInput struct {
-	Origin, Host      string
-	ConfiguredOrigins []string
-}
-type AssertSameOriginResult struct{ Accepted bool }
 type VerifyCSRFInput struct {
 	Supplied string
 	Cookies  SessionCookies
@@ -418,7 +413,7 @@ type RuntimeReader interface {
 	ReadRuntimeState(context.Context) (platform.RuntimeView, error)
 }
 type IdentityVerifier interface {
-	VerifySessionCSRF(context.Context, string, string, string) (bool, error)
+	VerifySessionCSRF(context.Context, string, string) (bool, error)
 }
 type proxyRuntimeKey struct{}
 type ProxyRuntime struct {
@@ -439,7 +434,6 @@ type ProxyRuntime struct {
 	Writer            http.ResponseWriter
 	Runtime           RuntimeReader
 	Identity          IdentityVerifier
-	ConfiguredOrigins []string
 	TrustedProxyCIDRs []string
 	// Countries 是可选的离线 IP 国家库；只给语言建议请求注入国家代码。
 	Countries       *geoip.Countries
@@ -452,16 +446,6 @@ func WithProxyRuntime(ctx context.Context, runtime *ProxyRuntime) context.Contex
 func proxyRuntimeFromContext(ctx context.Context) (*ProxyRuntime, bool) {
 	runtime, ok := ctx.Value(proxyRuntimeKey{}).(*ProxyRuntime)
 	return runtime, ok && runtime != nil
-}
-
-type originKey struct{}
-
-func withOrigin(ctx context.Context, origin string) context.Context {
-	return context.WithValue(ctx, originKey{}, origin)
-}
-func originFromContext(ctx context.Context) string {
-	origin, _ := ctx.Value(originKey{}).(string)
-	return origin
 }
 
 type authResolverKey struct{}

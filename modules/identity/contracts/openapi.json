@@ -1286,7 +1286,7 @@
       "post": {
         "operationId": "verifySessionCSRF",
         "summary": "portal内部核对CSRF",
-        "description": "仅portal调用；固定公开Origin、签名access与独立CSRF摘要必须属于同一当前会话。",
+        "description": "仅 portal 调用。入口检查浏览器请求来源，身份服务核对签名 access 和独立 CSRF 摘要属于同一当前会话。",
         "x-handler": "identity.VerifySessionCSRF",
         "x-permission": "service",
         "security": [

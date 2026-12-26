@@ -326,16 +326,16 @@ func LoadServiceConfig(args []string, env []string) (_ platform.ServiceConfig, c
 	// 旧版允许空的 Git 配置。现有服务均不接收 Git 凭据或主机列表。
 	try.RejectIf(len(config.GitCredentialRefs) != 0 || len(config.AllowedGitHosts) != 0, platform.CodeValidation, false, "当前服务不支持备份 Git 配置")
 	if config.PublicBaseURL != "" {
-		config.PublicBaseURL, err = NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP)
+		config.PublicBaseURL, err = NormalizePublicURL(config.PublicBaseURL)
 		try.Check(err)
 	}
 	try.Check(validateConfig(config))
 	return config, nil
 }
 
-// NormalizePublicURL 规范受信部署地址：IDNA Lookup、HTTPS与显式本地HTTP。
+// NormalizePublicURL 规范站点公开链接的 HTTP 或 HTTPS 地址，不用于判定请求来源。
 // 保留部署basePath，拒绝带凭据、查询、片段、控制字符、连续斜杠或路径穿越的地址。
-func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error) {
+func NormalizePublicURL(raw string) (string, error) {
 	invalid := func() (string, error) {
 		return "", platform.NewError(platform.CodeValidation, false, "公开地址不合法")
 	}
@@ -350,11 +350,9 @@ func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error) {
 		return invalid()
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	local := host == "localhost"
 	ip := net.ParseIP(host)
 	if ip != nil {
 		host = ip.String()
-		local = ip.IsLoopback()
 	} else {
 		host, err = idna.Lookup.ToASCII(host)
 		if err != nil || host == "" || len(host) > 253 {
@@ -362,7 +360,7 @@ func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error) {
 		}
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
-	if u.Scheme != "https" && !(u.Scheme == "http" && allowLocalHTTP && local) {
+	if u.Scheme != "https" && u.Scheme != "http" {
 		return invalid()
 	}
 	port := u.Port()
@@ -392,15 +390,6 @@ func NormalizePublicURL(raw string, allowLocalHTTP bool) (string, error) {
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = strings.TrimRight(u.RawPath, "/")
 	return u.String(), nil
-}
-
-// CanonicalPublicOrigin 从已经通过部署边界校验的规范地址提取Origin。
-func CanonicalPublicOrigin(publicBaseURL string) (string, error) {
-	u, err := url.Parse(publicBaseURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
-		return "", platform.NewError(platform.CodeValidation, false, "可信公开地址缺少Origin")
-	}
-	return u.Scheme + "://" + u.Host, nil
 }
 
 // ValidatePrivatePath 在打开私有权威前拒绝目录链链接、特殊文件及硬链接文件。

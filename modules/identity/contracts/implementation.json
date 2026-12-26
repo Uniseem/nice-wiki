@@ -206,7 +206,7 @@
           "purpose": "首个注册账户原子成为唯一超管",
           "steps": [
             "匿名凭证动作只接受已认证portal，回执/claim主体固定service portal/system，清可选用户proof；cookie或委托变化不改变同op幂等作用域",
-            "portal固定Origin与签名网络作用域由入口建立；以规范账号名调用guard begin action=bootstrap，不新增初始化码/MFA/邮箱",
+            "浏览器来源检查与签名网络作用域由入口建立；以规范账号名调用guard begin action=bootstrap，不新增初始化码/MFA/邮箱",
             "两次口令一致且HashPassword；site-config未初始化且尚无协调站点才可首次注册",
             "control.db先持久不可逆bootstrap_claim reserved：固定原operation/caller/actor/HMAC/keyId/dataEpoch/accountId/siteId；同原op同epoch可续未决，异请求或换epochConflict",
             "在本域账号互斥和active事务内核对从无账户，写唯一superadmin、凭据/功能、session与安全回执/outbox；guard authenticated成功后提交",
@@ -2565,9 +2565,9 @@
           "signature": "func WithSessionRuntime(ctx context.Context, runtime SessionRuntime) context.Context",
           "inputs": [],
           "outputs": [],
-          "purpose": "注入受信会话签名、公钥表与固定公开Origin",
+          "purpose": "注入受信会话签名与公钥表",
           "steps": [
-            "仅启动装配可提供SessionRuntime，不读取请求中的密钥、信任锚或公开Origin"
+            "仅启动装配可提供SessionRuntime，不读取请求中的密钥或信任锚"
           ],
           "errors": [],
           "sideEffects": [],
@@ -3177,7 +3177,7 @@
           ],
           "purpose": "portal内部核对CSRF",
           "steps": [
-            "只接受已经验明的portal服务调用方；固定Origin由启动配置注入，与输入Origin精确匹配",
+            "只接受已验明的 portal 调用方。入口负责浏览器来源检查，登录会话不绑定部署域名",
             "平台验签access，并在同一只读事务核对access摘要、session/account/site、session/credential/permission版本、auth/data epoch、未撤销与访问/绝对期限；若输入sessionId存在必须匹配",
             "只允许active账户；常量时间核对独立CSRF secret的SHA256摘要，不接受cookie与header自比；成功返回当前访问期限"
           ],
@@ -5204,7 +5204,6 @@
             "identity.WithSessionRuntime",
             "identity.WithLoginRuntime",
             "identity.WithRegistrationRuntime",
-            "platform.CanonicalPublicOrigin",
             "platform.NewServiceHandler",
             "identity.NewApplication",
             "identity.InstallBackgroundTasks",

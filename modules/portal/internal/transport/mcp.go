@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,9 +51,6 @@ func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
 	defer try.Return(&caught)
 	schemas := map[string]mcpToolSchema{}
 	try.RejectIf(json.Unmarshal([]byte(portalconfig.MCPTools), &schemas) != nil, platform.CodeIntegrityError, false, "MCP 工具合同不可读")
-	origin := a.config.PublicBaseURL
-	public := try.Value(url.Parse(origin))
-	origin = public.Scheme + "://" + public.Host
 	servers := make(map[string]*mcp.Server, 3)
 	for _, scope := range []string{mcpauth.Read, mcpauth.Write, mcpauth.Deployment} {
 		server := mcp.NewServer(&mcp.Implementation{Name: "nice-wiki", Version: moduleVersion}, &mcp.ServerOptions{Instructions: mcpGuide})
@@ -69,7 +65,7 @@ func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
 				Name:  strings.ReplaceAll(route.Owner, "-", "_") + "_" + route.UpstreamOperationID,
 				Title: schema.Description, Description: schema.Description + "。站点接口 " + route.Method + " " + route.PathTemplate,
 				InputSchema: schema.InputSchema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: route.Method == http.MethodGet},
-			}, a.mcpWikiTool(route, origin, public.Host))
+			}, a.mcpWikiTool(route))
 		}
 		server.AddResource(&mcp.Resource{URI: "wiki://guide", Name: "nice-wiki-guide", Title: "Wiki 使用指南", MIMEType: "text/markdown"},
 			func(context.Context, *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
@@ -93,18 +89,7 @@ func (a *Application) MountMCP(mux *http.ServeMux) (caught error) {
 	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Accel-Buffering", "no")
-		origins := r.Header.Values("Origin")
-		requestOrigin := origin
-		if len(origins) > 0 {
-			requestOrigin = origins[0]
-		}
-		var originErr error
-		if len(origins) > 0 || !isDirectLoopbackMCP(r) {
-			_, originErr = portal.AssertSameOrigin(portal.AssertSameOriginInput{
-				Origin: requestOrigin, Host: portal.PublicRequestHost(r, a.config.TrustedProxyCIDRs), ConfiguredOrigins: []string{origin},
-			})
-		}
-		if r.URL.RawQuery != "" || len(origins) > 1 || originErr != nil {
+		if r.URL.RawQuery != "" || portal.AssertSameOrigin(r) != nil {
 			http.Error(w, "MCP 请求来源不受信任", http.StatusForbidden)
 			return
 		}
@@ -190,30 +175,6 @@ func mcpUnauthorized(w http.ResponseWriter) {
 	http.Error(w, "请提供有效的 MCP 令牌", http.StatusUnauthorized)
 }
 
-func isDirectLoopbackMCP(r *http.Request) bool {
-	if r.Header.Get("X-Forwarded-Host") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
-		return false
-	}
-	peerHost, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		peerHost = r.RemoteAddr
-	}
-	ip := net.ParseIP(strings.Trim(peerHost, "[]"))
-	if ip == nil || !ip.IsLoopback() {
-		return false
-	}
-	reqHost := r.Host
-	if h, _, splitErr := net.SplitHostPort(r.Host); splitErr == nil {
-		reqHost = h
-	}
-	reqHost = strings.ToLower(strings.Trim(reqHost, "[]"))
-	if reqHost == "localhost" {
-		return true
-	}
-	hostIP := net.ParseIP(reqHost)
-	return hostIP != nil && hostIP.IsLoopback()
-}
-
 func validMCPPathSegment(value string) bool {
 	if value == "" || len(value) > 256 || value == "." || value == ".." || !utf8.ValidString(value) {
 		return false
@@ -224,7 +185,7 @@ func validMCPPathSegment(value string) bool {
 	return strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
-func (a *Application) mcpWikiTool(route portal.RouteDefinition, origin, host string) mcp.ToolHandler {
+func (a *Application) mcpWikiTool(route portal.RouteDefinition) mcp.ToolHandler {
 	return func(ctx context.Context, rpc *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		principal, ok := ctx.Value(mcpPrincipalContextKey{}).(portal.MCPPrincipal)
 		if !ok || !mcpauth.Allows(principal.Scope, route.Owner+":"+route.UpstreamOperationID) {
@@ -238,7 +199,7 @@ func (a *Application) mcpWikiTool(route portal.RouteDefinition, origin, host str
 				return mcpToolError("工具参数格式不合法"), nil
 			}
 		}
-		request, err := wikiToolRequest(ctx, route, origin, host, args)
+		request, err := wikiToolRequest(ctx, route, args)
 		if err != nil {
 			return mcpToolError(err.Error()), nil
 		}
@@ -256,7 +217,7 @@ func (a *Application) mcpWikiTool(route portal.RouteDefinition, origin, host str
 	}
 }
 
-func wikiToolRequest(ctx context.Context, route portal.RouteDefinition, origin, host string, args mcpToolArguments) (*http.Request, error) {
+func wikiToolRequest(ctx context.Context, route portal.RouteDefinition, args mcpToolArguments) (*http.Request, error) {
 	path := route.PathTemplate
 	params := mcpPathParameter.FindAllStringSubmatch(path, -1)
 	if len(params) != len(args.Path) {
@@ -309,8 +270,6 @@ func wikiToolRequest(ctx context.Context, route portal.RouteDefinition, origin, 
 	if err != nil {
 		return nil, errors.New("工具请求路径不合法")
 	}
-	r.Host = host
-	r.Header.Set("Origin", origin)
 	r.Header.Set("Accept", "application/json")
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")

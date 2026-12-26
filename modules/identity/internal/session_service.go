@@ -136,11 +136,10 @@ func ReadSessions(ctx context.Context, op platform.OperationContext, input ReadS
 	return result, nil
 }
 
-// SessionRuntime 由启动装配注入签名引用、公钥表与固定公开Origin。
+// SessionRuntime 由启动装配注入签名引用和公钥表。
 type SessionRuntime struct {
-	Key          platform.SigningKey
-	Anchors      platform.TrustAnchors
-	PublicOrigin string
+	Key     platform.SigningKey
+	Anchors platform.TrustAnchors
 }
 
 type sessionRuntimeContextKey struct{}

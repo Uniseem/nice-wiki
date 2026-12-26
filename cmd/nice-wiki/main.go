@@ -52,12 +52,12 @@ func start(args []string) int {
 	settings := settings{}
 	flags.StringVar(&settings.listen, "listen", "127.0.0.1:8080", "公开 HTTP 监听地址")
 	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
-	flags.StringVar(&settings.publicURL, "public-url", "", "访客使用的站点 URL，反向代理时填外部 HTTPS 地址")
+	flags.StringVar(&settings.publicURL, "public-url", "", "站点地图和分享链接使用的初始地址（可选，不限制访问域名）")
 	flags.Func("trusted-proxy-cidr", "可信反向代理的网段，可以重复指定", func(cidr string) error {
 		settings.trustedProxyCIDRs = append(settings.trustedProxyCIDRs, cidr)
 		return nil
 	})
-	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 供应方和开发 URL")
+	flags.BoolVar(&settings.localHTTP, "allow-local-http", false, "允许回环 HTTP 模型供应方")
 	flags.StringVar(&settings.mcpManifest, "mcp-deployment-manifest", "", "外部 MCP 可编辑部署文件的私有清单")
 	pack := flags.String("pack-theme", "", "将主题作者目录校验并打成 zip")
 	catalog := flags.String("build-theme-market", "", "将市场 entries 目录构建成静态市场")
@@ -169,22 +169,23 @@ func (s *settings) normalize() error {
 	if err := lifecycle.ValidateTrustedProxyCIDRs(s.trustedProxyCIDRs); err != nil {
 		return err
 	}
-	host, _, err := net.SplitHostPort(s.listen)
+	host, port, err := net.SplitHostPort(s.listen)
 	if err != nil {
 		return errors.New("--listen 应写成 主机:端口，例如 127.0.0.1:8080")
 	}
+	localListen := net.ParseIP(host).IsLoopback() || host == "localhost"
 	if s.publicURL == "" {
-		if host == "" || host == "0.0.0.0" || host == "::" {
-			return errors.New("监听所有网卡时，请用 --public-url 填访客访问的地址，例如 https://wiki.example.com")
+		if host == "" || net.ParseIP(host).IsUnspecified() {
+			host = "127.0.0.1"
 		}
-		s.publicURL = "http://" + s.listen
+		s.publicURL = "http://" + net.JoinHostPort(host, port)
 	}
-	allowLoopback := strings.HasPrefix(s.publicURL, "http://")
-	s.publicURL, err = lifecycle.NormalizePublicURL(s.publicURL, allowLoopback)
+	s.publicURL, err = lifecycle.NormalizePublicURL(s.publicURL)
 	if err != nil {
 		return err
 	}
-	s.localHTTP = s.localHTTP || allowLoopback
+	// 只有本机试用时自动允许回环 HTTP 供应方，访问站点的协议不决定模型权限。
+	s.localHTTP = s.localHTTP || (localListen && strings.HasPrefix(s.publicURL, "http://"))
 	root, err := filepath.Abs(s.directory)
 	if err != nil {
 		return err

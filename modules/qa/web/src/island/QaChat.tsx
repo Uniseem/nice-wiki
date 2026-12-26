@@ -1,6 +1,7 @@
 import { Button, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
 import { Avatar, Button as FluentButton, CompoundButton } from '@fluentui/react-components';
 import { ArrowSyncRegular as ArrowSync, ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
+import { newKey } from '@ui/key';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { cancelTurn, followTurn, QaError, recordSuggestionClick, resetConversation, sendFeedback, startTurn, transient, verifyHuman, type Citation, type StreamEvent, type TurnInfo } from './client';
@@ -160,7 +161,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
   async function ask(suggestion?: string) {
     const text = (suggestion ?? question).trim();
     if (!text || activeRun.current) return;
-    const id = crypto.randomUUID();
+    const id = newKey();
     const controller = new AbortController();
     setQuestion('');
     if (touch && document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -197,7 +198,7 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
   // 推荐问题：按真实回答的节奏依次点亮“理解问题 → 查阅文档 → 组织回答”，再逐字写出缓存的回答。
   async function replay(item: QaSuggestion) {
     if (activeRun.current) return;
-    const id = crypto.randomUUID();
+    const id = newKey();
     const controller = new AbortController();
     trackRun({ controller });
     setPinned(id);

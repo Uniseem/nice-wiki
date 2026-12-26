@@ -1,3 +1,4 @@
+import { sha256Hex as sha256 } from '@ui/pow';
 import { Button, Card, DialogHeader, Drawer, Heading, HStack, Icon, VStack } from '@ui/kit';
 import { BookOpenRegular as BookOpen, EditRegular as Pencil, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, EmptyBlock, ErrorBlock, fmtRelative, LoadingBlock, newKey, PageHeader, PageTabs, StatusChip, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
@@ -12,11 +13,6 @@ type Entry = {
 const maxBytes = 65536;
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 const titleOf = (title: string, body: string) => title.trim() || body.trim().split('\n')[0].slice(0, 60) || t('记忆');
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 export default function MemoryPage() {
   const [state, setState] = useState<'active' | 'archived'>('active');

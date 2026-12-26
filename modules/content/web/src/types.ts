@@ -91,10 +91,7 @@ export function subtree(docs: Meta[], id: string): Set<string> {
   return banned;
 }
 
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
+export { sha256Hex } from '@ui/pow';
 
 // 页面路径只允许小写字母、数字和连字符；标题是英文时给出建议，中文标题给随机路径，由作者再改。
 export const pathPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;

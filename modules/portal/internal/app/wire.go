@@ -28,8 +28,6 @@ const ModuleSlug = "portal"
 func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *transport.Application, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(config.Module != ModuleSlug, platform.CodeValidation, false, "配置module与本域服务身份不符")
-	publicBaseURL := try.Value(lifecycle.NormalizePublicURL(config.PublicBaseURL, config.AllowLocalHTTP))
-	config.PublicBaseURL = publicBaseURL
 	try.Check(lifecycle.EnsureDataLayout(config.DataRoot))
 	anchors, key := try.Pair(lifecycle.LoadServiceIdentity(config))
 	delegationKey := try.Value(lifecycle.LoadPortalDelegation(config, anchors))

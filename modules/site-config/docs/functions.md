@@ -267,8 +267,8 @@ func NormalizeBaseURL(input NormalizeBaseURLInput) (NormalizeBaseURLResult, erro
 
 **步骤**
 
-1. 将raw URL与受信allowLocalHTTP传给platform.NormalizePublicURL；不手写IDNA或复制公共URL机制
-2. 统一绝对HTTPS、IDNA、IPv6/有效端口、控制字符、userinfo/query/fragment拒绝；HTTP仅受信能力明确允许且loopback；保留合法部署basePath并去尾斜杠
+1. 将站点链接传给 platform.NormalizePublicURL 统一规范
+2. 接受 HTTP 和 HTTPS，统一 IDNA、IPv6 和有效端口，拒绝控制字符、凭据、查询和片段，保留合法路径并去尾斜杠
 
 **错误**
 

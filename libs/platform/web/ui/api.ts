@@ -1,3 +1,5 @@
+import { newKey } from './key';
+export { newKey };
 import type { ModuleAPIClient, ModuleAPIRequest } from '../module-api';
 import { t } from './i18n';
 
@@ -67,11 +69,6 @@ export function subscribeGrants(listener: () => void): () => void {
 
 export function currentSessionId(): string {
   return read(keys.session);
-}
-
-export function newKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 let refreshing: Promise<boolean> | null = null;
