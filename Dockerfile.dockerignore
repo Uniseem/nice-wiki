@@ -1,0 +1,23 @@
+# 只发送构建输入，排除本机运行数据和凭据。
+**
+!cmd/**
+!libs/**
+!modules/**
+!contracts/**
+!docs/licenses/**
+!scripts/build_single.py
+!go.mod
+!go.sum
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!THIRD_PARTY_NOTICES.md
+**/node_modules
+**/data
+**/dist
+**/.env*
+**/secrets
+cmd/nice-wiki/payload
+cmd/nice-wiki/.bundle-*
+!nice-wiki-*-linux-amd64
+!nice-wiki-*-linux-arm64

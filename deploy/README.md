@@ -1,6 +1,6 @@
 # 分服务部署编排
 
-当前发布采用[单文件部署](single-file.md)。本页保留分服务开发和历史 Docker 部署说明。决策见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)，运维要求见 [部署与运维](../docs/operations.md)。
+当前发布支持[单文件部署](single-file.md)和[单容器 Docker 与 Compose](docker.md)。新版编排位于仓库根目录的 `compose.yaml`。本页保留分服务开发和历史 Docker 部署说明。决策见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)，运维要求见 [部署与运维](../docs/operations.md)。
 
 - `docker-compose.yml`、各域 `modules/*/Dockerfile`：由 `scripts/gen_deploy.py` 生成，不要手改。
 - `release/`：历史 Docker 发布包的编排（拉取 ghcr.io 镜像）、说明和镜像规格 `images.tsv`，同样由 `scripts/gen_deploy.py` 生成。

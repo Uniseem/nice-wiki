@@ -1,0 +1,21 @@
+name: nice-wiki
+services:
+  nice-wiki:
+    image: ghcr.io/uniseem/nice-wiki:${NW_VERSION:-dev}
+    build:
+      context: .
+      args:
+        VERSION: ${NW_VERSION:-dev}
+    restart: unless-stopped
+    stop_grace_period: 45s
+    ports:
+      - "${NW_BIND:-127.0.0.1}:${NW_PORT:-8080}:8080"
+    command: ["--public-url", "${NW_PUBLIC_URL:-}"]
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - site:/data
+
+volumes:
+  site:
+    name: ${NW_VOLUME:-nice-wiki-data}

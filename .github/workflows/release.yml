@@ -4,7 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已推送的单文件版标签，例如 v0.3.0
+        description: 已推送的版本标签，例如 v2.0.0
+        required: true
+        type: string
+      mac_sha256:
+        description: 本机上传到同名发布草稿的 Apple 芯片 Mac 文件的 SHA-256
         required: true
         type: string
 
@@ -24,7 +28,7 @@ jobs:
         arch: [amd64, arm64]
         exclude:
           - os: darwin
-            arch: amd64
+            arch: arm64
     env:
       TAG: ${{ inputs.tag }}
       TARGET_OS: ${{ matrix.os }}
@@ -38,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.x"
           cache-dependency-path: "**/go.sum"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
@@ -50,22 +54,33 @@ jobs:
       - name: 检查 Linux 构建
         if: matrix.os == 'linux' && matrix.arch == 'amd64'
         run: '"dist/nice-wiki-$TAG-linux-amd64" --help'
+      - name: 从 Linux 安装文件生成离线镜像
+        if: matrix.os == 'linux'
+        run: |
+          docker buildx build --platform "linux/$TARGET_ARCH" --load -f Dockerfile \
+            --build-arg SOURCE=artifacts --build-arg VERSION="$TAG" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "ghcr.io/uniseem/nice-wiki:$TAG" dist
+          docker save "ghcr.io/uniseem/nice-wiki:$TAG" | gzip > "dist/nice-wiki-$TAG-linux-$TARGET_ARCH.docker.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: nice-wiki-${{ inputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/nice-wiki-${{ inputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/nice-wiki-${{ inputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}*
           if-no-files-found: error
           compression-level: 0
 
   publish:
-    name: 发布单文件版
+    name: 发布单文件、Docker 镜像和 Compose 编排
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     env:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/uniseem/nice-wiki
+      MAC_SHA256: ${{ inputs.mac_sha256 }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -77,15 +92,39 @@ jobs:
           path: dist
           pattern: nice-wiki-${{ inputs.tag }}-*
           merge-multiple: true
-      - name: 核对附件并发布
+      - name: 核对已上传的本机 Mac 文件和附注标签
         run: |
-          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           test "$(git cat-file -t "refs/tags/$TAG")" = tag
-          git for-each-ref "refs/tags/$TAG" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          [[ "$MAC_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          mac="nice-wiki-$TAG-darwin-arm64"
+          gh release download "$TAG" --pattern "$mac" --dir dist
+          echo "$MAC_SHA256  dist/$mac" | sha256sum -c -
+          file "dist/$mac" | grep -F arm64
+          file "dist/nice-wiki-$TAG-darwin-amd64" | grep -F x86_64
+      - name: 生成编排文件和校验清单
+        run: |
+          sh scripts/package_docker.sh "$TAG" dist
+          docker compose -f dist/compose.yaml config --images | grep -Fx "$IMAGE:$TAG"
           (
             cd dist
-            sha256sum "nice-wiki-$TAG-darwin-arm64" nice-wiki-"$TAG"-linux-{amd64,arm64} > SHA256SUMS
+            sha256sum nice-wiki-"$TAG"-{darwin,linux}-{amd64,arm64} \
+              nice-wiki-"$TAG"-linux-{amd64,arm64}.docker.tar.gz \
+              "nice-wiki-$TAG-docker.tar.gz" compose.yaml > SHA256SUMS
             sha256sum -c SHA256SUMS
           )
-          gh release create "$TAG" "dist/nice-wiki-$TAG-darwin-arm64" dist/nice-wiki-"$TAG"-linux-{amd64,arm64} dist/SHA256SUMS \
-            --verify-tag --title "nice-wiki $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release upload "$TAG" --clobber "dist/nice-wiki-$TAG-darwin-amd64" \
+            dist/nice-wiki-"$TAG"-linux-{amd64,arm64}{,.docker.tar.gz} \
+            "dist/nice-wiki-$TAG-docker.tar.gz" dist/compose.yaml dist/SHA256SUMS
+      - name: 用发布文件构建并推送双架构镜像
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --driver docker-container --use
+          docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile \
+            --build-arg SOURCE=artifacts --build-arg VERSION="$TAG" \
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
+            --tag "$IMAGE:$TAG" --push dist
+      - name: 发布下载文件并更新 latest
+        run: |
+          gh release edit "$TAG" --draft=false --latest
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$TAG"

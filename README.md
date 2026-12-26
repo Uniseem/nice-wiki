@@ -1,6 +1,17 @@
 # nice-wiki
 
-nice-wiki 是可自托管的单站文档系统，支持多语言发布、主题、带引用的 AI 问答和外部 MCP。一个可执行文件包含后台、公开站和 AI 运行时。选定平台下载后，在浏览器打开 `/admin` 初始化。 [下载发布版](https://github.com/Uniseem/nice-wiki/releases/latest) · [安装与升级](deploy/single-file.md)
+nice-wiki 是可自托管的单站文档系统，支持多语言发布、主题、带引用的 AI 问答和外部 MCP。一个可执行文件包含后台、公开站和 AI 运行时。选定平台下载后，在浏览器打开 `/admin` 初始化。 [下载发布版](https://github.com/Uniseem/nice-wiki/releases/latest) · [安装与升级](deploy/single-file.md) · [Docker 部署](deploy/docker.md)
+
+## 用 Docker Compose 启动
+
+在空目录中下载编排文件并启动。只需 Docker 和 Compose 2.17 以上版本。
+
+```sh
+curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.0/compose.yaml
+docker compose up -d --build --wait
+```
+
+打开 [后台](http://127.0.0.1:8080/admin) 初始化。默认卷 `nice-wiki-data` 保存正文、数据库和密钥。可用域名或 IP 访问同一端口，反向代理可使用 HTTP 或 HTTPS，不需要登记域名或特定转发头。
 
 ## 从源码启动
 
