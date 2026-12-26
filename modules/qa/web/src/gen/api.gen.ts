@@ -3954,7 +3954,10 @@ export interface operations {
     };
     listPublicSuggestions: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 目标语言标签，缺省返回站点基准语言。 */
+                language?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,9 @@ import (
 type ListSuggestionsInput struct{}
 type ListSuggestionsResult = gen.ListSuggestionsResult
 type UpdateSuggestionsInput = gen.UpdateSuggestionsInput
-type ListPublicSuggestionsInput struct{}
+type ListPublicSuggestionsInput struct {
+	Language string
+}
 type ListPublicSuggestionsResult = gen.ListPublicSuggestionsResult
 type RecordSuggestionClickInput = gen.RecordSuggestionClickInput
 type RecordSuggestionClickResult = gen.RecordSuggestionClickResult
@@ -62,6 +65,7 @@ func UpdateSuggestions(ctx context.Context, op platform.OperationContext, input 
 			exec(`INSERT OR REPLACE INTO suggestion_blocklist(site_id,data_epoch,question_hash,until_ns) VALUES(?,?,?,?)`, op.Actor.SiteID, op.DataEpoch, questionHash(question), time.Now().Add(30*24*time.Hour).UnixNano())
 		}
 		exec(`DELETE FROM suggestions WHERE suggestion_id=? AND site_id=? AND data_epoch=?`, id, op.Actor.SiteID, op.DataEpoch)
+		exec(`DELETE FROM suggestion_translations WHERE suggestion_id=?`, id)
 	}
 	for _, id := range deref(input.Pin) {
 		exec(`UPDATE suggestions SET pinned=1 WHERE suggestion_id=? AND site_id=? AND data_epoch=?`, id, op.Actor.SiteID, op.DataEpoch)
@@ -95,16 +99,59 @@ func UpdateSuggestions(ctx context.Context, op platform.OperationContext, input 
 }
 
 // ListPublicSuggestions 公开站与访客读取已缓存回答的推荐问题；只读，不调用模型。
-func ListPublicSuggestions(ctx context.Context, op platform.OperationContext, _ ListPublicSuggestionsInput) (_ ListPublicSuggestionsResult, caught error) {
+func ListPublicSuggestions(ctx context.Context, op platform.OperationContext, input ListPublicSuggestionsInput) (_ ListPublicSuggestionsResult, caught error) {
 	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()
 	all := try.Value(readAll(tx, op))
+	target := strings.TrimSpace(input.Language)
+	useTranslated := target != "" && runtime.BaseLanguage != "" && !strings.EqualFold(target, runtime.BaseLanguage)
+	translated := map[string]translatedSuggestion{}
+	if useTranslated {
+		rows, err := tx.Tx.QueryContext(tx.Context, `SELECT t.suggestion_id,t.question,t.source_title,t.answer FROM suggestion_translations t
+			JOIN suggestions s ON s.suggestion_id=t.suggestion_id WHERE s.site_id=? AND s.data_epoch=? AND t.language=?`, op.Actor.SiteID, op.DataEpoch, target)
+		try.Map(err, qaruntime.StorageError)
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var tr translatedSuggestion
+			try.Map(rows.Scan(&id, &tr.Question, &tr.SourceTitle, &tr.Answer), qaruntime.StorageError)
+			translated[id] = tr
+		}
+		try.Map(rows.Err(), qaruntime.StorageError)
+	}
+	rewriteHref := func(href string) string {
+		if !useTranslated || href == "" {
+			return href
+		}
+		prefix := "/" + runtime.BaseLanguage + "/"
+		if strings.HasPrefix(href, prefix) {
+			return "/" + target + "/" + strings.TrimPrefix(href, prefix)
+		}
+		return href
+	}
 	result := ListPublicSuggestionsResult{Items: []gen.PublicSuggestion{}}
 	for _, item := range all.Items {
-		if item.State == gen.SuggestionStateReady {
-			result.Items = append(result.Items, gen.PublicSuggestion{SuggestionId: item.SuggestionId, Question: item.Question, SourceTitle: item.SourceTitle, SourceHref: item.SourceHref, Answer: item.Answer, Citations: item.Citations})
+		if item.State != gen.SuggestionStateReady {
+			continue
 		}
+		pub := gen.PublicSuggestion{
+			SuggestionId: item.SuggestionId, Question: item.Question, SourceTitle: item.SourceTitle,
+			SourceHref: rewriteHref(item.SourceHref), Answer: item.Answer, Citations: item.Citations,
+		}
+		if tr, ok := translated[item.SuggestionId]; ok {
+			pub.Question, pub.SourceTitle, pub.Answer = tr.Question, tr.SourceTitle, tr.Answer
+		}
+		if useTranslated && len(pub.Citations) > 0 {
+			rewritten := make([]gen.Citation, len(pub.Citations))
+			for i, c := range pub.Citations {
+				c.Href = rewriteHref(c.Href)
+				rewritten[i] = c
+			}
+			pub.Citations = rewritten
+		}
+		result.Items = append(result.Items, pub)
 	}
 	return result, nil
 }
@@ -213,7 +260,10 @@ func (r *Runner) Tick(ctx context.Context, op platform.OperationContext) (caught
 		}
 		try.Check(writeRun(ctx, op, state, note))
 	}
-	return fillAnswers(ctx, op)
+	if err := fillAnswers(ctx, op); err != nil {
+		return err
+	}
+	return fillTranslations(ctx, op)
 }
 
 func writeRun(ctx context.Context, op platform.OperationContext, state, note string) (caught error) {
@@ -274,6 +324,7 @@ func refresh(ctx context.Context, op platform.OperationContext, count int) (_ st
 	var statements []statement
 	exec := func(query string, args ...any) { statements = append(statements, statement{query, args}) }
 	exec(`DELETE FROM suggestion_blocklist WHERE until_ns<?`, time.Now().UnixNano())
+	exec(`DELETE FROM suggestion_translations WHERE suggestion_id IN (SELECT suggestion_id FROM suggestions WHERE site_id=? AND data_epoch=? AND pinned=0)`, op.Actor.SiteID, op.DataEpoch)
 	exec(`DELETE FROM suggestions WHERE site_id=? AND data_epoch=? AND pinned=0`, op.Actor.SiteID, op.DataEpoch)
 	added := 0
 	seen := map[string]bool{}
@@ -358,6 +409,82 @@ func fillAnswers(ctx context.Context, op platform.OperationContext) (caught erro
 		try.Map(platform.Exec(tx.Context, tx.Tx, `UPDATE suggestions SET state='ready',answer=?,citations_json=?,generated_at=? WHERE suggestion_id=?`, text, raw, platform.Now(), id), qaruntime.StorageError)
 	}
 	return tx.Commit()
+}
+
+// fillTranslations 只为已开启自动翻译的目标语言生成推荐问答译文。
+func fillTranslations(ctx context.Context, op platform.OperationContext) (caught error) {
+	defer try.Return(&caught)
+	runtime := try.Value(qaruntime.FromContext(ctx))
+	if runtime.Localization == nil || runtime.BaseLanguage == "" {
+		return nil
+	}
+	raw := try.Value(runtime.Localization.ListLanguages(qaruntime.ServiceReadContext(ctx, op), url.Values{"includeDisabled": {"false"}}))
+	var langResp struct {
+		Languages []struct {
+			Tag                  string `json:"tag"`
+			Enabled              bool   `json:"enabled"`
+			AutomaticTranslation bool   `json:"automaticTranslation"`
+		} `json:"languages"`
+	}
+	try.RejectIf(json.Unmarshal(raw, &langResp) != nil || langResp.Languages == nil, platform.CodeUnsupportedSchema, false, "启用语言列表不可读")
+	for _, lang := range langResp.Languages {
+		if !lang.Enabled || !lang.AutomaticTranslation || strings.EqualFold(lang.Tag, runtime.BaseLanguage) {
+			continue
+		}
+		target := lang.Tag
+		for range 12 {
+			var id, question, sourceTitle, answerText string
+			err := runtime.DB.QueryRowContext(ctx, `SELECT s.suggestion_id,s.question,s.source_title,s.answer FROM suggestions s
+				LEFT JOIN suggestion_translations t ON t.suggestion_id=s.suggestion_id AND t.language=?
+				WHERE s.site_id=? AND s.data_epoch=? AND s.state='ready' AND t.suggestion_id IS NULL
+				ORDER BY s.pinned DESC,s.position LIMIT 1`, target, op.Actor.SiteID, op.DataEpoch).Scan(&id, &question, &sourceTitle, &answerText)
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+			try.Map(err, qaruntime.StorageError)
+			tr := try.Value(translateSuggestion(ctx, op, target, question, sourceTitle, answerText))
+			tx := try.Value(qaruntime.BeginWrite(ctx, op))
+			err = platform.Exec(tx.Context, tx.Tx, `INSERT INTO suggestion_translations(suggestion_id,language,question,source_title,answer,generated_at)
+				SELECT suggestion_id,?,?,?,?,? FROM suggestions WHERE suggestion_id=? AND site_id=? AND data_epoch=?`,
+				target, tr.Question, tr.SourceTitle, tr.Answer, platform.Now(), id, op.Actor.SiteID, op.DataEpoch)
+			if err != nil {
+				tx.Close()
+				return qaruntime.StorageError(err)
+			}
+			err = tx.Commit()
+			tx.Close()
+			try.Check(err)
+		}
+	}
+	return nil
+}
+
+type translatedSuggestion struct {
+	Question    string `json:"question"`
+	SourceTitle string `json:"sourceTitle"`
+	Answer      string `json:"answer"`
+}
+
+func translateSuggestion(ctx context.Context, op platform.OperationContext, targetLang, question, sourceTitle, answerText string) (_ translatedSuggestion, caught error) {
+	defer try.Return(&caught)
+	profile := try.Value(qaruntime.ResolveTaskProfile(ctx, op, "qa.answer"))
+	payload, _ := json.Marshal(map[string]string{"question": question, "sourceTitle": sourceTitle, "answer": answerText})
+	instruction := "任务：翻译推荐问答，目标语言为 " + targetLang + "。翻译 JSON 中的 question、sourceTitle 和 answer，空字段保持为空。" +
+		"原样保留 Markdown 语法、代码块、命令和 [[citation.<id>]] 引用标记。只返回与输入字段相同的 JSON 对象。"
+	outcome := try.Value(qaruntime.InvokeModel(ctx, op, qaruntime.InvokeModelInput{Request: platform.CreateInvocationInput{
+		TaskID: "qa.answer", ProfileID: platform.Identifier(profile), Capability: platform.CapabilityChat, MaximumOutputTokens: 3000,
+		IDempotencyKey: "suggest.tr." + platform.HashBytes([]byte(profile+instruction+string(payload))),
+		Messages:       []platform.GatewayMessage{{Role: "system", Content: instruction}, {Role: "user", Content: string(payload)}},
+	}}))
+	text := try.Value(qaruntime.ModelText(outcome))
+	text = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(text), "```json"), "```"))
+	var parsed translatedSuggestion
+	try.RejectIf(json.Unmarshal([]byte(text), &parsed) != nil, platform.CodeUnsupportedSchema, false, "推荐问题翻译结果不是有效 JSON")
+	parsed.Question = strings.TrimSpace(parsed.Question)
+	parsed.SourceTitle = strings.TrimSpace(parsed.SourceTitle)
+	parsed.Answer = strings.TrimSpace(parsed.Answer)
+	try.RejectIf(parsed.Question == "" || parsed.Answer == "" || (sourceTitle != "" && parsed.SourceTitle == ""), platform.CodeUnsupportedSchema, false, "推荐问答译文缺少内容")
+	return parsed, nil
 }
 
 func generate(ctx context.Context, op platform.OperationContext, id, question string) (_ string, _ []gen.Citation, caught error) {

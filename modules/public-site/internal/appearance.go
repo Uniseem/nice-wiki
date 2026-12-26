@@ -252,13 +252,13 @@ func qaAvailable(ctx context.Context, op platform.OperationContext) bool {
 }
 
 // loadSuggestions 读取今天的推荐问题，给默认首页的「拥抱 AI」卡片用（最多三条）。
-func loadSuggestions(ctx context.Context, op platform.OperationContext, _ string) []homeSuggestion {
+func loadSuggestions(ctx context.Context, op platform.OperationContext, locale string) []homeSuggestion {
 	directory, err := directoryFrom(ctx)
 	if err != nil {
 		return nil
 	}
 	var out []homeSuggestion
-	for _, item := range directory.QA.Suggestions(ctx, op) {
+	for _, item := range directory.QA.Suggestions(ctx, op, locale) {
 		if len(out) >= 3 {
 			break
 		}

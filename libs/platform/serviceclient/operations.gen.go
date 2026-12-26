@@ -354,8 +354,9 @@ func NewQaClient(baseURL, issuer string, key platform.SigningKey) *QaClient {
 }
 
 // ListPublicSuggestions GET /v1/suggestions（qa:listPublicSuggestions）。
-func (c *QaClient) ListPublicSuggestions(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/suggestions", nil, "")
+func (c *QaClient) ListPublicSuggestions(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
+	query := Query(queries)
+	return c.client.JSON(ctx, http.MethodGet, WithQuery("/v1/suggestions", query), nil, "")
 }
 
 // ReadPublicCapability GET /v1/public-capabilities（qa:readPublicCapability）。

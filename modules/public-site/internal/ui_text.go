@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,21 +24,28 @@ func loadMessages() (map[string]map[string]string, *strings.Replacer) {
 	if err != nil {
 		panic(err)
 	}
-	locales := rows[0][2:]
+	locales := rows[0][1:]
 	catalog := make(map[string]map[string]string, len(locales))
 	for _, locale := range locales {
 		catalog[locale] = make(map[string]string)
 	}
-	var english []string
+	type pair struct{ k, v string }
+	var pairs []pair
 	for _, row := range rows[1:] {
 		if row[1] != "" {
-			english = append(english, row[0], row[1])
+			pairs = append(pairs, pair{row[0], row[1]})
 		}
-		for i, value := range row[2:] {
+		for i, value := range row[1:] {
 			if value != "" {
 				catalog[locales[i]][row[0]] = value
 			}
 		}
+	}
+	// 长键优先，避免兜底替换时短词截胡长句（如“搜索文档”截胡“搜索文档标题和正文”）。
+	sort.SliceStable(pairs, func(i, j int) bool { return len(pairs[i].k) > len(pairs[j].k) })
+	english := make([]string, 0, len(pairs)*2)
+	for _, p := range pairs {
+		english = append(english, p.k, p.v)
 	}
 	return catalog, strings.NewReplacer(english...)
 }

@@ -42,6 +42,10 @@ def reply_text(messages, last):
                 "And what about its limits?": "那它有哪些限制？",
             }.get(question, question)
         return json.dumps({"question": question}, ensure_ascii=False)
+    if "任务：翻译推荐问答" in system:
+        language = re.search(r"目标语言为 ([A-Za-z0-9-]+)", system).group(1)
+        payload = json.loads(last)
+        return json.dumps({k: f"({language}) {v}" if v else "" for k, v in payload.items()}, ensure_ascii=False)
     if "任务：为文档站挑出访客最可能问的问题" in system:
         try:
             payload = json.loads(last)
@@ -80,37 +84,32 @@ def reply_text(messages, last):
     return "（假回答）" + last[:200]
 
 def reply_agent(body):
-    """确定性的只读工具联调：先查找知识库，再查看命中的文档，读到正文后带引用回答。"""
+    """确定性的只读工具联调（适配原生 pi 沙盒的 ls/find/grep/read 工具）：
+    先列目录、读 README.md、再读命中文档，提取 <!-- cite:citation.<id> --> 后带引用回答；多轮追问沿用历史引用。"""
     messages = body.get("messages", [])
-    results = []
-    for message in messages:
-        if message.get("role") == "tool":
-            try:
-                results.append(json.loads(message["content"]))
-            except (ValueError, TypeError):
-                pass
-    sections = [section for result in results for section in result.get("sections", [])]
-    if body.get("tool_choice") == "none" or sections and not results[-1].get("nextOffset"):
-        if sections:
-            first = sections[0]
-            return "（假回答）" + first["text"][:160] + " [[" + first["citationId"] + "]]", []
+    tool_msgs = [m for m in messages if m.get("role") == "tool"]
+    user_msgs = [m for m in messages if m.get("role") == "user"]
+    all_tool_text = "\n".join(
+        m.get("content", "") if isinstance(m.get("content"), str) else json.dumps(m.get("content"), ensure_ascii=False)
+        for m in tool_msgs
+    )
+    cites = re.findall(r"<!--\s*cite:(citation\.[0-9a-fA-F]+)\s*-->", all_tool_text)
+    if body.get("tool_choice") == "none" or (len(user_msgs) >= 2 and cites):
+        if cites:
+            return f"（假回答）基于已读文档，补充说明如下 [[{cites[0]}]]。", []
         return "（假回答）本次没有取得可引用的正文。", []
-    if not results:
-        question = next((m["content"] for m in reversed(messages) if m.get("role") == "user" and isinstance(m.get("content"), str)), "")
-        found = re.search(r'"visitorQuestion":"((?:[^"\\]|\\.)*)"', question)
-        query = json.loads('"' + found.group(1) + '"') if found else question
-        return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "search_documents", "arguments": json.dumps({"query": query[:200] or "文档"}, ensure_ascii=False)}}]
-    last = results[-1]
-    if last.get("nextOffset") is not None:
-        arguments = {"documentId": last["documentId"], "offset": last["nextOffset"], "publishedRevisionId": last["publishedRevisionId"]}
-    elif "query" in last:
-        ids = [c["document"]["documentId"] for c in last.get("citations", [])] + [m["documentId"] for m in last.get("matches", [])]
-        if not ids:
-            return "（假回答）知识库里没有找到相关内容。", []
-        arguments = {"documentId": ids[0]}
-    else:
-        return "（假回答）工具未取得资料。", []
-    return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "read_document", "arguments": json.dumps(arguments, ensure_ascii=False)}}]
+    if not tool_msgs:
+        return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "ls", "arguments": json.dumps({"path": "."})}}]
+    if len(tool_msgs) == 1:
+        return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "read", "arguments": json.dumps({"path": "README.md"})}}]
+    if len(tool_msgs) == 2 and not cites:
+        last_tool = str(tool_msgs[-1].get("content", ""))
+        matched = re.search(r"\(([^)]+\.md)\)", last_tool)
+        if matched:
+            return "", [{"id": "call-fake-" + uuid.uuid4().hex, "type": "function", "function": {"name": "read", "arguments": json.dumps({"path": matched.group(1)})}}]
+    if cites:
+        return f"（假回答）根据已发布文档内容作答 [[{cites[0]}]]。", []
+    return "（假回答）文档目录里没有找到可引用的正文。", []
 
 def decide(body):
     """假决策：单选题选在状态里出现次数最多的选项（都没出现就选保守选项或第一个）；是非题默认 0.9，状态里带 fake-no 时 0.1；打分题取第一级。"""
@@ -137,6 +136,11 @@ class H(BaseHTTPRequestHandler):
     def reply(self, code, obj):
         raw = json.dumps(obj).encode()
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+
+    def do_GET(self):
+        if self.path.endswith("/models"):
+            return self.reply(200, {"object": "list", "data": [{"id": "fake-chatm", "object": "model"}]})
+        return self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         try:

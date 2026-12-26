@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"nice-wiki/libs/platform"
@@ -32,23 +33,25 @@ func NewOperationHandlers(bind func(context.Context) context.Context) map[string
 		return api.Handle(http.StatusOK, true, run)
 	}
 	return map[string]http.Handler{
-		"cancelTurn":            ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
-		"deleteConversation":    ok(apivalidate.Idempotent(conversation.DeleteConversation)),
-		"createConversation":    api.Handle(http.StatusCreated, false, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
-		"startTurn":             api.Handle(http.StatusAccepted, false, apivalidate.Body(turn.StartTurn, invalid, nil)),
-		"searchDocuments":       ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
-		"createDebugTurn":       api.Handle(http.StatusAccepted, false, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
-		"recordFeedback":        ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
-		"getConversation":       ok(apivalidate.Input(conversation.GetConversation)),
-		"putQaPolicy":           ok(apivalidate.Body(admin.PutQaPolicy, invalid, nil)),
-		"readQaPolicy":          ok(apivalidate.Read(admin.ReadQaPolicy, nil)),
-		"readPublicCapability":  noStore(apivalidate.Read(admin.ReadPublicCapability, nil)),
-		"listTurnRecords":       ok(apivalidate.Query(admin.ListTurnRecords, admin.ListTurnRecordsInput{Filter: "all"})),
-		"readTurnRecord":        ok(apivalidate.Input(admin.ReadTurnRecord)),
-		"readDebugTurn":         ok(apivalidate.Input(qadebug.ReadDebugTurn)),
-		"listSuggestions":       ok(apivalidate.Read(suggest.ListSuggestions, nil)),
-		"updateSuggestions":     ok(apivalidate.Body(suggest.UpdateSuggestions, invalid, nil)),
-		"listPublicSuggestions": noStore(apivalidate.Read(suggest.ListPublicSuggestions, nil)),
+		"cancelTurn":           ok(apivalidate.Body(turn.CancelTurn, invalid, apivalidate.MatchPath("turnId", "路径与取消轮次不一致", func(i *gen.CancelTurnInput) string { return i.TurnId }))),
+		"deleteConversation":   ok(apivalidate.Idempotent(conversation.DeleteConversation)),
+		"createConversation":   api.Handle(http.StatusCreated, false, apivalidate.Body(conversation.CreateConversation, invalid, nil)),
+		"startTurn":            api.Handle(http.StatusAccepted, false, apivalidate.Body(turn.StartTurn, invalid, nil)),
+		"searchDocuments":      ok(apivalidate.Body(answer.SearchDocuments, invalid, nil)),
+		"createDebugTurn":      api.Handle(http.StatusAccepted, false, apivalidate.Body(qadebug.CreateDebugTurn, invalid, nil)),
+		"recordFeedback":       ok(apivalidate.Body(feedback.RecordFeedback, invalid, apivalidate.MatchPath("turnId", "路径与反馈轮次不一致", func(i *gen.RecordFeedbackInput) string { return i.TurnId }))),
+		"getConversation":      ok(apivalidate.Input(conversation.GetConversation)),
+		"putQaPolicy":          ok(apivalidate.Body(admin.PutQaPolicy, invalid, nil)),
+		"readQaPolicy":         ok(apivalidate.Read(admin.ReadQaPolicy, nil)),
+		"readPublicCapability": noStore(apivalidate.Read(admin.ReadPublicCapability, nil)),
+		"listTurnRecords":      ok(apivalidate.Query(admin.ListTurnRecords, admin.ListTurnRecordsInput{Filter: "all"})),
+		"readTurnRecord":       ok(apivalidate.Input(admin.ReadTurnRecord)),
+		"readDebugTurn":        ok(apivalidate.Input(qadebug.ReadDebugTurn)),
+		"listSuggestions":      ok(apivalidate.Read(suggest.ListSuggestions, nil)),
+		"updateSuggestions":    ok(apivalidate.Body(suggest.UpdateSuggestions, invalid, nil)),
+		"listPublicSuggestions": noStore(apivalidate.Read(suggest.ListPublicSuggestions, func(r *http.Request) suggest.ListPublicSuggestionsInput {
+			return suggest.ListPublicSuggestionsInput{Language: strings.TrimSpace(r.URL.Query().Get("language"))}
+		})),
 		"recordSuggestionClick": ok(apivalidate.Body(suggest.RecordSuggestionClick, invalid, apivalidate.MatchPath("suggestionId", "路径与推荐问题不一致", func(i *gen.RecordSuggestionClickInput) string { return i.SuggestionId }))),
 		"resumeAnswerStream":    http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveAnswerStream(w, r, api) }),
 	}

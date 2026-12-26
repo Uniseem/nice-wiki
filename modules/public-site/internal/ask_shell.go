@@ -6,6 +6,7 @@ import (
 	"html"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -70,7 +71,7 @@ func HandleAskShell(ctx context.Context, op platform.OperationContext, in Handle
 	_ = json.Unmarshal([]byte(page.Config), &config)
 	suggestions := []PublicSuggestion{}
 	if directory, err := directoryFrom(ctx); err == nil {
-		suggestions = append(suggestions, directory.QA.Suggestions(ctx, op)...)
+		suggestions = append(suggestions, directory.QA.Suggestions(ctx, op, in.Locale)...)
 	}
 	config["doc"] = map[string]any{"tree": tree}
 	config["welcome"] = map[string]any{"name": page.SiteName, "description": meta.Description, "topics": topics, "suggestions": suggestions}
@@ -88,9 +89,13 @@ type QAProbe struct {
 	mu     sync.Mutex
 	at     time.Time
 	ok     bool
-	// 今天的推荐问题（qa 每天定点更新），缓存一分钟。
-	suggestedAt time.Time
-	suggested   []PublicSuggestion
+	// 今天的推荐问题（qa 每天定点更新），按语言缓存一分钟。
+	suggested map[string]suggestedCache
+}
+
+type suggestedCache struct {
+	at    time.Time
+	items []PublicSuggestion
 }
 
 // PublicSuggestion 是问答服务缓存好回答的推荐问题。
@@ -111,24 +116,33 @@ func NewQAProbe(base, issuer string, key platform.SigningKey) *QAProbe {
 }
 
 // Suggestions 读取今天已缓存回答的推荐问题；qa 不可达时返回空，不影响页面。
-func (p *QAProbe) Suggestions(ctx context.Context, op platform.OperationContext) []PublicSuggestion {
+func (p *QAProbe) Suggestions(ctx context.Context, op platform.OperationContext, locale string) []PublicSuggestion {
 	if p == nil {
 		return nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if time.Since(p.suggestedAt) < time.Minute {
-		return p.suggested
+	if p.suggested == nil {
+		p.suggested = map[string]suggestedCache{}
 	}
-	p.suggestedAt = time.Now()
-	raw, ok := p.get(ctx, op, "/v1/suggestions")
+	if entry, ok := p.suggested[locale]; ok && time.Since(entry.at) < time.Minute {
+		return entry.items
+	}
+	path := "/v1/suggestions"
+	if locale != "" {
+		path += "?language=" + url.QueryEscape(locale)
+	}
+	raw, ok := p.get(ctx, op, path)
 	var result struct {
 		Items []PublicSuggestion `json:"items"`
 	}
+	entry := p.suggested[locale]
+	entry.at = time.Now()
 	if ok && json.Unmarshal(raw, &result) == nil {
-		p.suggested = result.Items
+		entry.items = result.Items
 	}
-	return p.suggested
+	p.suggested[locale] = entry
+	return entry.items
 }
 
 // get 以本服务身份向 qa 发一个只读请求。

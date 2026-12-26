@@ -2085,7 +2085,18 @@
             "serviceAssertion": []
           }
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "description": "目标语言标签，缺省返回站点基准语言。",
+            "schema": {
+              "type": "string",
+              "maxLength": 35
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "读取推荐问题成功",
