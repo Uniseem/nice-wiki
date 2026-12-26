@@ -61,6 +61,9 @@ func (s settings) configure(modules []string) (map[string]platform.ServiceConfig
 			TrustAnchorRef: anchors, SigningKeyRef: signing, Dependencies: dependencies,
 			PublicBaseURL: s.publicURL, AllowLocalHTTP: s.localHTTP, ReportingTimeZone: "Asia/Shanghai",
 		}
+		if module == "identity" {
+			config.AdminMode = s.adminMode
+		}
 		if module == "portal" {
 			config.TrustedProxyCIDRs = s.trustedProxyCIDRs
 			config.MCPDeploymentRoot, config.MCPDeploymentFiles = deployment.Root, deployment.Files

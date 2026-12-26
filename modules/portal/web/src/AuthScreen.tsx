@@ -136,12 +136,12 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                   <Button label={submitLabel} variant="primary" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
                 </fieldset>
               </form>
-              {/* 没有邮件找回：超管忘记密码时在服务器上放一个重置文件，身份服务几秒内读到并改密码。 */}
+              {/* 登录前统一说明两种模式，不公开当前站点的恢复策略。 */}
               {step === 'login' && (
                 <Accordion collapsible>
                   <AccordionItem value="reset">
                     <AccordionHeader size="small">{t('忘记密码？')}</AccordionHeader>
-                    <AccordionPanel><Caption1>{t('在服务器上把新密码写进数据目录下的 data/identity/control/reset-superadmin.txt（文件权限 0600），几秒后文件会被删除，就可以用新密码登录；登录后需要再改一次密码。')}</Caption1></AccordionPanel>
+                    <AccordionPanel><Caption1>{t('子账号请联系超级管理员。便捷模式下，部署者可用 NW_ADMIN_RESET_PASSWORD 或一次性文件 data/identity/control/reset-superadmin.txt（权限 0600）设置超管临时密码。登录后须改密。严格模式禁用这两种恢复方式。')}</Caption1></AccordionPanel>
                   </AccordionItem>
                 </Accordion>
               )}

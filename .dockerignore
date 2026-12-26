@@ -5,5 +5,5 @@ web-dist
 .git
 .local
 deploy/secrets
-deploy/.env
+**/.env*
 vps.txt

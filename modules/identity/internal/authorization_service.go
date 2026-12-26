@@ -159,6 +159,7 @@ func CheckAuthorization(ctx context.Context, op platform.OperationContext, input
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "授权读取事务不可用")
 	defer tx.Rollback()
+	try.Check(store.verifyAdmin(ctx, tx))
 	if input.MCPToken != "" || (input.AccessToken == "" && mcpauth.IsSession(op.Actor.SessionID)) {
 		return authorizeMCP(ctx, tx, op, input)
 	}

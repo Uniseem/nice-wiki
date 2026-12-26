@@ -50,6 +50,7 @@ func main() {
 func start(args []string) int {
 	flags := flag.NewFlagSet("nice-wiki", flag.ContinueOnError)
 	settings := settings{}
+	flags.StringVar(&settings.adminMode, "admin-mode", os.Getenv("NW_ADMIN_MODE"), "超级管理员恢复模式：standard（默认）或 strict（禁用部署重置，锁定后不能降级）")
 	flags.StringVar(&settings.listen, "listen", "127.0.0.1:8080", "公开 HTTP 监听地址")
 	flags.StringVar(&settings.directory, "data-dir", "nice-wiki-data", "站点数据库、正文与密钥目录")
 	flags.StringVar(&settings.publicURL, "public-url", "", "站点地图和分享链接使用的初始地址（可选，不限制访问域名）")
@@ -160,7 +161,7 @@ func start(args []string) int {
 
 type settings struct {
 	listen, directory, publicURL string
-	mcpManifest                  string
+	mcpManifest, adminMode       string
 	trustedProxyCIDRs            []string
 	localHTTP                    bool
 }

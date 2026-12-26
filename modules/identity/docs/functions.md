@@ -2635,7 +2635,7 @@ func ObserveSuperadminResetFile(ctx context.Context, op OperationContext, input 
 
 **步骤**
 
-1. 只访问identity私有control/reset-superadmin.txt固定路径，拒绝symlink/目录/权限异常
+1. 严格模式拒绝观察。便捷模式只访问identity私有control/reset-superadmin.txt固定路径，拒绝symlink/目录/权限异常
 2. 有界UTF8读取并按8位Password校验，生成fileHash作operationId
 3. 输入仅内存，不读任何部署凭据文件
 
@@ -2678,7 +2678,7 @@ func ApplySuperadminReset(ctx context.Context, op OperationContext, input ApplyS
 
 **步骤**
 
-1. 重新核对固定文件hash，定位唯一superadmin，并核对superadmin.siteId等于受信后台scope.siteId
+1. 严格模式拒绝重置。便捷模式重新核对固定文件hash，定位唯一superadmin，并核对superadmin.siteId等于受信后台scope.siteId
 2. HashPassword，事务更新凭据/mustChangePassword=true并撤销全部session
 3. 提交回执后原子删除仅该固定file；删除失败下次读同hash回执只补删，不重复重置
 
@@ -2861,7 +2861,7 @@ func encodeAccountIndex(input WriteAccountIndexInput) (AccountIndex, []byte, err
 
 - 级别：参考
 - 文件：`modules/identity/internal/server_recovery.go`
-- 作用：装配本域后台重置观察与outbox转发入口
+- 作用：装配outbox转发入口，便捷模式另装配超管恢复任务
 
 ```go
 func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, publisher platform.EventPublisher, dataEpoch platform.Identifier) ([]platform.BackgroundTask, error)
@@ -2902,7 +2902,7 @@ func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admi
 
 - 级别：参考
 - 文件：`modules/identity/internal/server_recovery.go`
-- 作用：观察固定超管重置文件
+- 作用：便捷模式处理部署重置和固定超管重置文件
 
 ```go
 func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig platform.SiteConfigClient, admission *lifecycle.Admission, dataEpoch platform.Identifier) error
@@ -2926,7 +2926,7 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, siteConfig pl
 
 **步骤**
 
-1. 通过platform.RunRecoveryLoop每5秒执行观察与应用
+1. 通过platform.RunRecoveryLoop先按私有操作号处理一次性部署密码，重复部署只检查回执，之后每5秒观察重置文件
 
 **错误**
 
@@ -3649,7 +3649,7 @@ func BuildApplication(ctx context.Context, config ServiceConfig) (*Application, 
 3. 若本次启动换入了恢复数据，先调用identity.InvalidateRestoredSessions撤销全部会话，再开放入口
 4. 按implementation登记dependencies装配HTTP/JSON/SSE客户端；绑定每个OpenAPI x-handler至本域手写函数；健康路由直接注册，未绑定的操作返回 DEPENDENCY_UNAVAILABLE
 5. UI仅加载本域dist静态资源；没有AI渠道仍装配基础文档/初始化能力，不探测模型；失败逆序关闭已打开资源
-6. 启动后按implementation.json backgroundTasks登记的周期运行后台函数；维护期间暂停业务循环
+6. 开放登录前确定超管恢复模式。新站默认便捷模式，严格模式校验数据库外的凭据记录，校验失败或请求降级时拒绝启动。启动后按模式登记后台任务，维护期间暂停业务循环
 7. 先装配所有已实现认证/账号真实handler与固定caller/静态action，交公共NewServiceHandler核完整OpenAPI；其余未实现handler不建占位，工厂明确拒绝启动；失败关闭store。内部敏感结果仅portal服务可取，浏览器cookie由portal白名单adapter处理
 8. 任何数据目录建立/文件打开前以公共ValidatePrivatePath校验dataRoot绝对目录链，control目录在建立或打开前另核，拒绝链接
 

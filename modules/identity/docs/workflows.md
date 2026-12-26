@@ -33,7 +33,7 @@
 
 | 函数 | 运行时机 | 作用 |
 |---|---|---|
-| `identity.ObserveSuperadminResetFile` | 每5秒 | 检测服务器超管重置文件 |
+| `identity.ObserveSuperadminResetFile` | 仅便捷模式，每5秒 | 检测服务器超管重置文件 |
 | `identity.RelayOutbox` | 启动后持续，空闲每1秒 | 把已提交的outbox事件可靠转交jobs；进程启动先补发，之后后台循环 |
 <!-- flows:end -->
 

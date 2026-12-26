@@ -271,6 +271,7 @@ func RefreshSession(ctx context.Context, op platform.OperationContext, input Ref
 		return RefreshSessionResult{}, platform.NewError(platform.CodeUnauthenticated, false, "会话刷新凭据已被消费")
 	}
 	try.RejectIf(err != nil, platform.CodeDependencyUnavailable, true, "会话刷新权威不可读")
+	try.Check(store.verifyAdmin(ctx, tx))
 	snapshot := try.Value(readSessionSnapshot(ctx, tx, sessionID))
 	try.Check(validateSessionSnapshot(snapshot, op.DataEpoch, false))
 	try.RejectIf(snapshot.Status != "active", platform.CodeUnauthenticated, false, "账户不可登录")
@@ -406,6 +407,10 @@ func CreateSession(ctx context.Context, op platform.OperationContext, input Crea
 		outcomeSent = true
 		return CreateSessionResult{}, sensitiveReplayError()
 	}
+	if err := store.verifyAdmin(ctx, readTx); err != nil {
+		readTx.Rollback()
+		return CreateSessionResult{}, err
+	}
 	var accountID, siteID, passwordHash, status string
 	var credentialRevision platform.Revision
 	err = readTx.QueryRowContext(ctx, `SELECT a.account_id,a.site_id,c.password_hash,c.credential_revision,a.status FROM accounts a JOIN credentials c ON c.account_id=a.account_id WHERE a.account_name=?`, normalized.Normalized).
@@ -443,6 +448,7 @@ func CreateSession(ctx context.Context, op platform.OperationContext, input Crea
 	if found {
 		return CreateSessionResult{}, sensitiveReplayError()
 	}
+	try.Check(store.verifyAdmin(ctx, tx))
 	account := try.Value(readAccount(ctx, tx, accountID, siteID))
 	var currentRevision platform.Revision
 	try.Replace(tx.QueryRowContext(ctx, `SELECT credential_revision FROM credentials WHERE account_id=?`, accountID).Scan(&currentRevision), identityDBError)
@@ -454,7 +460,7 @@ func CreateSession(ctx context.Context, op platform.OperationContext, input Crea
 	issued := try.Value(IssueSessionTokens(WithIdentityTransaction(ctx, tx), op, IssueSessionTokensInput{Session: session, Auth: auth}))
 	receipt = sensitiveOperationReceipt{AccountID: accountID, SessionID: session.SessionID, CredentialRevision: credentialRevision}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
-	try.Replace(tx.Commit(), identityDBError)
+	try.Check(store.commitCredential(ctx, tx, account.IsSuperadmin && rehashed != ""))
 	audit.RecordAdminAction("identity", op, account.SiteID, account.AccountID, "createSession", account.AccountID)
 	next := "/admin"
 	if account.MustChangePassword {

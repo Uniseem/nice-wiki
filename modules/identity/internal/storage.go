@@ -27,6 +27,8 @@ type Store struct {
 	db, control *sql.DB
 	dataRoot    string
 	accountMu   sync.Mutex
+	guard       *adminGuard
+	deployReset *deploymentReset
 	// JournalRecovered 本次启动恢复后是否已无未完成决定。
 	JournalRecovered bool
 	// AppliedMigrations 本次启动后已应用的迁移数。

@@ -351,7 +351,7 @@ func ChangePassword(ctx context.Context, op platform.OperationContext, input Cha
 		CredentialRevision: input.ExpectedCredentialRevision + 1, Reason: "password", OccurredAt: account.UpdatedAt}}))
 	receipt = sensitiveOperationReceipt{AccountID: account.AccountID, SessionID: op.Actor.SessionID, CredentialRevision: input.ExpectedCredentialRevision + 1}
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
-	try.Check(commitAccountWrite(ctx, op, store, tx))
+	try.Check(store.commitCredential(ctx, tx, account.IsSuperadmin))
 	return ChangePasswordResult{Account: account, CurrentSessionTokens: issued.Tokens}, nil
 }
 

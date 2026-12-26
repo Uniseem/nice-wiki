@@ -137,6 +137,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op platform.OperationContext, 
 	tx, err := store.db.BeginTx(ctx, nil)
 	try.Replace(err, identityDBError)
 	defer tx.Rollback()
+	try.Check(store.verifyAdmin(ctx, tx))
 	var receipt sensitiveOperationReceipt
 	if found := try.Value(readIdentityReceipt(ctx, op, tx, digest, keyID, &receipt)); found {
 		tx.Rollback()
@@ -163,7 +164,7 @@ func RegisterFirstSuperadmin(ctx context.Context, op platform.OperationContext, 
 	try.Check(saveIdentityReceipt(ctx, op, tx, digest, keyID, receipt))
 	outcomeSent = true
 	try.Check(finishIdentityLogin(ctx, op, attempt, "authenticated"))
-	try.Check(commitAccountWrite(ctx, op, store, tx))
+	try.Check(store.commitCredential(ctx, tx, true))
 	try.Check(markBootstrapCommitted(ctx, store, claim))
 	audit.RecordAdminAction("identity", op, account.SiteID, account.AccountID, "registerFirstSuperadmin", account.AccountID)
 	return RegisterFirstSuperadminResult{Account: account, Tokens: issued.Tokens, NextRoute: "/admin/setup"}, nil

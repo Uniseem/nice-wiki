@@ -212,6 +212,7 @@ func ObserveSuperadminResetFile(ctx context.Context, op platform.OperationContex
 	defer superadminResetMu.Unlock()
 	try.Check(checkSuperadminResetContext(ctx, op))
 	store := try.Value(superadminResetStore(ctx))
+	try.RejectIf(store.guard != nil, platform.CodeForbidden, false, "严格模式禁用部署重置")
 	candidate, missing, err := readSuperadminResetFile(store.dataRoot)
 	if err != nil || missing {
 		return ObserveSuperadminResetFileResult{}, err
@@ -226,6 +227,7 @@ func applySuperadminResetLocked(ctx context.Context, op platform.OperationContex
 	try.Check(checkSuperadminResetContext(ctx, op))
 	try.RejectIf(!validSuperadminResetCandidate(input.Candidate) || op.OperationID != input.Candidate.CandidateID, platform.CodeIntegrityError, false, "重置候选与文件哈希不一致")
 	store := try.Value(superadminResetStore(ctx))
+	try.RejectIf(store.guard != nil, platform.CodeForbidden, false, "严格模式禁用部署重置")
 	current, missing, err := readSuperadminResetFile(store.dataRoot)
 	if err != nil {
 		try.RejectIf(isCode(err, platform.CodeValidation), platform.CodeIntegrityError, false, "重置文件与候选不一致")
@@ -239,20 +241,22 @@ func applySuperadminResetLocked(ctx context.Context, op platform.OperationContex
 	}
 	try.RejectIf(missing, platform.CodeIntegrityError, false, "重置文件缺失且没有原回执")
 	try.Map(ctx.Err(), identityContextError)
-	resetOp := superadminResetOperation(op, account, input.Candidate.FileHash)
+	try.Check(resetPassword(ctx, op, store, account, input.Candidate.Password, input.Candidate.FileHash))
+	return finishSuperadminResetFile(store.dataRoot, input.Candidate.FileHash, false)
+}
+
+func resetPassword(ctx context.Context, op platform.OperationContext, store *Store, account superadminResetAccount, password Password, operationID platform.Hash) (caught error) {
+	defer try.Return(&caught)
+	resetOp := superadminResetOperation(op, account, operationID)
 	try.Check(outbox.EnsureSchema(ctx, store.db))
-	digest, keyID := try.Pair(privateIdentityDigest(ctx, resetOp, "applySuperadminReset", superadminResetDigestInput{FileHash: input.Candidate.FileHash}))
-	hashed, err := HashPassword(ctx, resetOp, HashPasswordInput{Password: input.Candidate.Password})
+	digest, keyID := try.Pair(privateIdentityDigest(ctx, resetOp, "applySuperadminReset", superadminResetDigestInput{FileHash: operationID}))
+	hashed, err := HashPassword(ctx, resetOp, HashPasswordInput{Password: password})
 	if err != nil {
 		try.RejectIf(isCode(err, platform.CodeValidation), platform.CodeIntegrityError, false, "重置口令与口令规则不一致")
-		return ApplySuperadminResetResult{}, err
+		return err
 	}
-	alreadyDone := try.Value(commitSuperadminReset(ctx, store, resetOp, account, hashed.EncodedHash, digest, keyID))
-	if alreadyDone {
-		return finishSuperadminResetFile(store.dataRoot, input.Candidate.FileHash, false)
-	}
-	try.Check(consumeSuperadminResetFile(store.dataRoot, input.Candidate.FileHash))
-	return ApplySuperadminResetResult{Completed: true}, nil
+	try.Value(commitSuperadminReset(ctx, store, resetOp, account, hashed.EncodedHash, digest, keyID))
+	return nil
 }
 
 func finishSuperadminResetFile(dataRoot string, fileHash platform.Hash, missing bool) (ApplySuperadminResetResult, error) {
@@ -493,20 +497,20 @@ func NewBackgroundTasks(store *Store, siteConfig platform.SiteConfigClient, admi
 	if store == nil || store.db == nil || siteConfig == nil || admission == nil || publisher == nil || !platform.ValidIdentifier(dataEpoch) {
 		return nil, platform.NewError(platform.CodeDependencyUnavailable, true, "身份后台任务真实运行依赖尚未装配")
 	}
-	return []platform.BackgroundTask{
-		{
-			Name: "identity.superadmin-reset",
-			Run: func(ctx context.Context) error {
-				return runSuperadminResetObserver(ctx, store, admission, dataEpoch, session)
-			},
-		},
+	tasks := []platform.BackgroundTask{
 		{
 			Name: "identity.outbox",
 			Run: func(ctx context.Context) error {
 				return runOutboxRelay(ctx, store, siteConfig, admission, publisher, dataEpoch)
 			},
 		},
-	}, nil
+	}
+	if store.guard == nil {
+		tasks = append(tasks, platform.BackgroundTask{Name: "identity.superadmin-reset", Run: func(ctx context.Context) error {
+			return runSuperadminResetObserver(ctx, store, admission, dataEpoch, session)
+		}})
+	}
+	return tasks, nil
 }
 
 // runSuperadminResetObserver 先用只读发现取得唯一超管所属站点，再把真实
@@ -525,6 +529,25 @@ func runSuperadminResetObserver(ctx context.Context, store *Store, admission *li
 			op := platform.BackgroundOperation("identity", siteID, dataEpoch, time.Now().UTC().Add(time.Minute))
 			// 重置要按本域签名密钥算回执摘要，和 HTTP 入口一样带上会话运行配置。
 			work = WithSessionRuntime(WithIdentityStore(platform.WithOperationContext(work, op), store), session)
+			if reset := store.deployReset; reset != nil {
+				if err := checkSuperadminResetContext(work, op); err != nil {
+					return err
+				}
+				account, found, err := lookupSuperadminReset(work, store, op, reset.operationID)
+				if err != nil {
+					return err
+				}
+				if account.SiteID != siteID {
+					return platform.NewError(platform.CodeForbidden, false, "重置账号不属于当前站点")
+				}
+				if !found {
+					if err := resetPassword(work, op, store, account, reset.password, reset.operationID); err != nil {
+						return err
+					}
+				}
+				store.deployReset = nil
+				return nil
+			}
 			_, err := ObserveSuperadminResetFile(work, op, ObserveSuperadminResetFileInput{})
 			return err
 		},

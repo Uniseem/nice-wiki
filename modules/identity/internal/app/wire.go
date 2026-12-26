@@ -37,6 +37,10 @@ func BuildApplication(ctx context.Context, config platform.ServiceConfig) (_ *tr
 		store.Close()
 		return nil, err
 	}
+	if err := store.ConfigureAdmin(ctx, config.AdminMode, key); err != nil {
+		store.Close()
+		return nil, err
+	}
 	openedEpoch := view.DataEpoch
 	application, err := transport.NewApplication(config, anchors, runtimeAuthority, store, openedEpoch, identity.SessionRuntime{Key: key, Anchors: anchors})
 	if err != nil {

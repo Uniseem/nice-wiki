@@ -12,6 +12,8 @@ services:
       - "${NW_BIND:-127.0.0.1}:${NW_PORT:-8080}:8080"
     command: ["--public-url", "${NW_PUBLIC_URL:-}"]
     environment:
+      NW_ADMIN_MODE: ${NW_ADMIN_MODE:-}
+      NW_ADMIN_RESET_PASSWORD: ${NW_ADMIN_RESET_PASSWORD:-}
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
       - site:/data

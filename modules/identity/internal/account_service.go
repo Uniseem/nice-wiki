@@ -106,6 +106,9 @@ func readAccount(ctx context.Context, query sessionQueryer, accountID, siteID st
 func readActorAccount(ctx context.Context, op platform.OperationContext, query sessionQueryer, permission, action string) (_ sessionSnapshot, _ Account, caught error) {
 	defer try.Return(&caught)
 	try.RejectIf(op.Actor.Kind != "admin", platform.CodeUnauthenticated, false, "需要账户会话")
+	store, ok := identityStoreFromContext(ctx)
+	try.RejectIf(!ok, platform.CodeDependencyUnavailable, true, "账户存储尚未装配")
+	try.Check(store.verifyAdmin(ctx, query))
 	snapshot := try.Value(readSessionSnapshot(ctx, query, op.Actor.SessionID))
 	try.RejectIf(snapshot.Session.AccountID != op.Actor.SubjectID || snapshot.Session.SiteID != op.Actor.SiteID || snapshot.Status != "active" ||
 		op.Actor.SessionRevision <= 0 || op.Actor.SessionRevision != snapshot.Session.Revision ||

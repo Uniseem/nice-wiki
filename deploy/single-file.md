@@ -63,15 +63,37 @@ systemctl start nice-wiki
 
 恢复时停机，把备份解压回原路径并保持属主，再启动。备份里含密钥，按密钥的级别保管。
 
+## 选择超级管理员恢复模式
+
+v2.0.0 支持下文的一次性文件。模式开关和环境变量需要包含此功能的程序。使用当前源码时先运行 `make single`，在 `./bin/nice-wiki --help` 中确认有 `-admin-mode`。容器用户参阅 [Docker 部署](docker.md#超级管理员密码恢复)。
+
+- **便捷模式**为默认选项，无需配置。也可显式指定 `--admin-mode standard`。忘记密码时可用一次性文件或部署环境变量恢复。
+- **严格模式**可在启动命令中加 `--admin-mode strict`，或向运行进程传入 `NW_ADMIN_MODE=strict`。使用上面的 systemd 服务时，在 `[Service]` 下加入 `Environment=NW_ADMIN_MODE=strict`，执行 `sudo systemctl daemon-reload && sudo systemctl restart nice-wiki`。
+
+启用严格模式前，先确认现有账号和数据库可信，保存好密码，停机备份整个数据目录。新站首次注册后也要备份。身份服务会在 `data/identity/control/` 下保存 `strict-admin.lock` 和 `strict-admin.json`。仅替换数据库里的超管凭据会使校验失败。登录、会话刷新和授权都会校验，启动时若记录缺失或不匹配，服务会拒绝启动。恢复时必须使用同一份完整备份。
+
+严格模式禁用两种部署重置方式。移除启动选项会保持严格模式，显式切回 `standard` 会拒绝启动。正常改密仍需原密码。两种模式的数据库都只保存 Argon2id 密码哈希。若没有原密码，也没有知道密码时的备份，严格模式无法提供密码找回。请限制主机、程序和控制目录的写权限，严格模式无法抵御这些权限被接管。
+
 ## 忘记超级管理员密码
 
-服务运行时，以服务进程的用户把新密码写进数据目录下的 `data/identity/control/reset-superadmin.txt`，文件权限必须是 `0600`：
+以下操作适用于便捷模式或 v2.0.0。子账号请联系超级管理员在后台重置。恢复超管密码会注销该账号的全部会话，并使原 MCP 令牌失效。
 
-```sh
-sudo -u nice-wiki sh -c "umask 077 && echo '新密码' > /var/lib/nice-wiki/data/identity/control/reset-superadmin.txt"
+服务运行时，在 Bash 中执行以下命令。示例沿用上面的服务用户和目录。输入全新的 8 到 256 位临时密码，屏幕不回显。文件权限为 `0600`，已有文件不会被覆盖。
+
+```bash
+sudo -v && read -r -s -p '临时密码 ' pw && printf '\n' &&
+  printf '%s' "$pw" | sudo -u nice-wiki sh -ec '
+    cd /var/lib/nice-wiki/data/identity/control
+    umask 077
+    set -C
+    cat > reset-superadmin.txt
+  '
+unset pw
 ```
 
-几秒后文件会被删除，就可以用新密码登录，登录后需要再改一次密码。
+直接运行单文件时，以启动程序的账号写入 `--data-dir` 下的 `data/identity/control/reset-superadmin.txt`。通常 5 秒内程序会删除文件。用原账号和临时密码登录 `/admin`，按提示改密，再用新密码验证登录。若文件一直保留，检查运行模式、目录、文件属主、权限和密码长度，勿清空身份库。
+
+也可在当前源码版启动前将 `NW_ADMIN_RESET_PASSWORD` 设为新生成的临时密码。程序不会自动读取旁边的 `.env`。使用 systemd 时可用 `EnvironmentFile=` 指向仅管理员能读取的文件，更新服务配置后重载并重启。站点须已注册，不能同时使用一次性文件。改密后立即移除该变量并再次重启，避免临时密码留在部署环境里。重复部署同一值不会再次重置。
 
 ## 升级
 

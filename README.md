@@ -24,6 +24,8 @@ make single
 
 在 `http://127.0.0.1:8080/admin` 注册第一位管理员。当前功能和可用配置见 [STATUS.md](STATUS.md)。
 
+当前源码默认使用便捷模式，部署者忘记超级管理员密码时，可通过 [Compose 的 .env](deploy/docker.md#超级管理员密码恢复) 或[一次性文件](deploy/single-file.md#忘记超级管理员密码)重置。需要防止仅凭数据库写权限替换超管密码时，可在部署时选择 `NW_ADMIN_MODE=strict`。严格模式会关闭两种恢复方式，启用前请妥善保存密码并备份整个数据目录。v2.0.0 只支持一次性文件。
+
 ## 参与开发
 
 先开 Issue 说明需求或问题，再以草稿 PR 认领。 [贡献指南](CONTRIBUTING.md) · [开发文档](docs/README.md) · [模块合同](contracts/README.md)

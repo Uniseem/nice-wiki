@@ -672,6 +672,7 @@ type InvokeModelOutcome struct {
 
 // ServiceConfig 通用服务配置；secret只保存引用路径。
 type ServiceConfig struct {
+	AdminMode          string            `json:"adminMode,omitempty"`
 	MCPDeploymentRoot  string            `json:"-"`
 	MCPDeploymentFiles []string          `json:"-"`
 	WebAssets          fs.FS             `json:"-"`
