@@ -7,7 +7,7 @@
 以 Linux amd64 为例，先核对摘要，再启动。将示例版本号换成实际下载的版本。
 
 ```sh
-artifact=nice-wiki-v2.0.0-linux-amd64
+artifact=nice-wiki-v2.0.1-linux-amd64
 grep "  ${artifact}$" SHA256SUMS | sha256sum -c -
 chmod +x "./$artifact"
 "./$artifact" --listen 127.0.0.1:8080 --data-dir ./nice-wiki-data

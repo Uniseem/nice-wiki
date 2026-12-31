@@ -7,7 +7,7 @@ nice-wiki 是可自托管的单站文档系统，支持多语言发布、主题�
 在空目录中下载编排文件并启动。只需 Docker 和 Compose 2.17 以上版本。
 
 ```sh
-curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.0/compose.yaml
+curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.1/compose.yaml
 docker compose up -d --build --wait
 ```
 

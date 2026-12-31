@@ -7,30 +7,30 @@
 在一个空目录下载编排文件。使用 Docker Compose 2.17 或更新版本。下面的命令会下载对应架构的发布文件，核对 SHA-256，再构建镜像。
 
 ```sh
-curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.0/compose.yaml
+curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.1/compose.yaml
 docker compose up -d --build --wait
 docker compose ps
 ```
 
-在源码仓库根目录执行同一条启动命令会编译当前源码。使用发布页的 `nice-wiki-v2.0.0-docker.tar.gz` 时，解压后在包含 `compose.yaml` 的目录执行即可。已拉取或导入镜像时，用 `docker compose up -d --no-build --pull never --wait`。
+在源码仓库根目录执行同一条启动命令会编译当前源码。使用发布页的 `nice-wiki-v2.0.1-docker.tar.gz` 时，解压后在包含 `compose.yaml` 的目录执行即可。已拉取或导入镜像时，用 `docker compose up -d --no-build --pull never --wait`。
 
 ## Docker 命令行
 
-下载 [发布页](https://github.com/Uniseem/nice-wiki/releases/latest) 的 Docker 安装包，解压到空目录。下面以 v2.0.0 为例。
+下载 [发布页](https://github.com/Uniseem/nice-wiki/releases/latest) 的 Docker 安装包，解压到空目录。下面以 v2.0.1 为例。
 
 ```sh
-tar -xzf nice-wiki-v2.0.0-docker.tar.gz
-docker build -t ghcr.io/uniseem/nice-wiki:v2.0.0 .
+tar -xzf nice-wiki-v2.0.1-docker.tar.gz
+docker build -t ghcr.io/uniseem/nice-wiki:v2.0.1 .
 docker run -d --name nice-wiki --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v nice-wiki-data:/data \
-  ghcr.io/uniseem/nice-wiki:v2.0.0
+  ghcr.io/uniseem/nice-wiki:v2.0.1
 ```
 
-也可以先用 `docker pull ghcr.io/uniseem/nice-wiki:v2.0.0` 获取镜像，或下载匹配架构的离线镜像及 `SHA256SUMS`。导入后直接执行上面的 `docker run`。
+也可以先用 `docker pull ghcr.io/uniseem/nice-wiki:v2.0.1` 获取镜像，或下载匹配架构的离线镜像及 `SHA256SUMS`。导入后直接执行上面的 `docker run`。
 
 ```sh
 # ARM64 将 amd64 换成 arm64
-image=nice-wiki-v2.0.0-linux-amd64.docker.tar.gz
+image=nice-wiki-v2.0.1-linux-amd64.docker.tar.gz
 grep "  $image$" SHA256SUMS | sha256sum -c -
 docker load -i "$image"
 ```
