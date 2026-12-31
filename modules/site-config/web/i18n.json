@@ -2574,5 +2574,21 @@
   "th": "หน้าแรกเริ่มต้น",
   "id": "Beranda bawaan",
   "ar": "الصفحة الرئيسية الافتراضية"
+ },
+ "显示默认首页：「坚守传统」与「拥抱 AI」两块入口；选了首页版式时用版式。": {
+  "zh-Hant": "顯示預設首頁：「堅守傳統」與「擁抱 AI」兩塊入口；選了首頁版式時用版式。",
+  "en": "Shows the default home page with “Keep it classic” and “Embrace AI” entries; uses the layout if one is chosen.",
+  "ja": "既定のホーム（「従来どおり」と「AI を活用」の 2 つの入口）を表示。レイアウトを選ぶとそれを使います。",
+  "ko": "기본 홈(‘전통 그대로’와 ‘AI와 함께’ 두 입구)을 표시하고, 레이아웃을 고르면 그것을 사용합니다.",
+  "fr": "Affiche l’accueil par défaut avec les entrées « Rester classique » et « Adopter l’IA » ; utilise la mise en page choisie le cas échéant.",
+  "de": "Zeigt die Standard-Startseite mit „Klassisch bleiben“ und „KI nutzen“; mit gewähltem Layout dieses.",
+  "es": "Muestra el inicio predeterminado con «Lo clásico» y «Abrazar la IA»; usa el diseño si eliges uno.",
+  "pt": "Mostra a página inicial padrão com «Manter o clássico» e «Abraçar a IA»; usa o layout se escolher um.",
+  "ru": "Показывает стандартную главную с входами «По-старому» и «С ИИ»; если выбран макет — его.",
+  "it": "Mostra la home predefinita con «Resta classico» e «Abbraccia l’IA»; usa il layout se ne scegli uno.",
+  "vi": "Hiển thị trang chủ mặc định với hai lối vào “Giữ truyền thống” và “Đón nhận AI”; dùng bố cục nếu đã chọn.",
+  "th": "แสดงหน้าแรกเริ่มต้นที่มีทางเข้า “แบบดั้งเดิม” และ “ใช้ AI” หากเลือกเลย์เอาต์จะใช้เลย์เอาต์นั้น",
+  "id": "Menampilkan beranda bawaan dengan pintu “Tetap klasik” dan “Rangkul AI”; memakai tata letak jika dipilih.",
+  "ar": "يعرض الصفحة الرئيسية الافتراضية بمدخلي «التمسك بالتقليدي» و«احتضان الذكاء الاصطناعي»؛ ويستخدم التخطيط إن اخترته."
  }
 }

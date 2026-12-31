@@ -19,7 +19,7 @@ export function Home({ data, t, onSearch, onSearchIntent }: { data: HomeData; t:
         {data.subtitle && <p>{data.subtitle}</p>}
       </header>
       <section aria-labelledby="nw-path-docs">
-        <h2 id="nw-path-docs">{t('文档')}</h2>
+        <h2 id="nw-path-docs">{t('坚守传统')}</h2>
         <Button appearance="outline" className="nw-index-search" icon={<SearchRegular />} onClick={onSearch}
           onFocus={onSearchIntent} onMouseEnter={onSearchIntent}>
           {t('搜索文档')}<kbd>{mac ? '⌘ K' : 'Ctrl K'}</kbd>
@@ -42,7 +42,7 @@ export function Home({ data, t, onSearch, onSearchIntent }: { data: HomeData; t:
       </section>
       {askUrl && (
         <section aria-labelledby="nw-path-ai">
-          <h2 id="nw-path-ai">{t('AI 问答')}</h2>
+          <h2 id="nw-path-ai">{t('拥抱 AI')}</h2>
           <form action={askUrl} method="get" onSubmit={(event) => {
             event.preventDefault();
             const question = new FormData(event.currentTarget).get('q')?.toString().trim();

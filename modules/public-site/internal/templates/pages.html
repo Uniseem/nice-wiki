@@ -100,12 +100,12 @@
       {{with .WelcomeSubtitle}}<p>{{.}}</p>{{end}}
     </header>
     <section aria-labelledby="nw-path-docs">
-      <h2 id="nw-path-docs">{{.T "文档"}}</h2>
+      <h2 id="nw-path-docs">{{.T "坚守传统"}}</h2>
       {{if .Sections}}<ul>{{range .Sections}}<li><a href="{{.Href}}"{{with .Text}} title="{{.}}"{{end}}>{{.Title}}</a></li>{{end}}</ul>{{else}}<p>{{.T "还没有已发布文档。"}}</p>{{end}}
       {{if .WikiURL}}<a href="{{.WikiURL}}" data-home-choice="docs" title="{{.DocCountText}}">{{.T "浏览全部文档"}}</a>{{end}}
     </section>
     {{if .AskURL}}<section aria-labelledby="nw-path-ai">
-      <h2 id="nw-path-ai">{{.T "AI 问答"}}</h2>
+      <h2 id="nw-path-ai">{{.T "拥抱 AI"}}</h2>
       <form action="{{.AskURL}}" method="get"><input name="q" autocomplete="off" placeholder="{{.T "问问这个站点的文档…"}}" aria-label="{{.T "提问"}}"><button type="submit">{{.T "提问"}}</button></form>
       {{if .Suggestions}}<ul aria-label="{{.T "大家常问"}}">{{range .Suggestions}}<li><a href="{{$.AskURL}}?s={{.ID}}"{{with .Source}} title="{{.}}"{{end}}>{{.Question}}</a></li>{{end}}</ul>{{end}}
       <a href="{{.AskURL}}" data-home-choice="agent">{{.T "进入 AI 问答"}}</a>

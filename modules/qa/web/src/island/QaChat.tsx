@@ -1,6 +1,6 @@
 import { Button, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
-import { Button as FluentButton } from '@fluentui/react-components';
-import { ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
+import { Avatar, Button as FluentButton } from '@fluentui/react-components';
+import { ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
 import { newKey } from '@ui/key';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -275,7 +275,8 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
         <div ref={scroller} className="nw-qa-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" onScroll={check}>
           {!messages.length && fullPage && (
             <div className="nw-qa-empty">
-              <h1>{t('AI 问答')}</h1>
+              <Avatar className="nw-qa-empty-avatar" size={56} color="brand" icon={<Chat />} aria-hidden />
+              <h1>{t('有什么想问的？')}</h1>
               {welcome?.description && <p className="nw-qa-intro">{welcome.description}</p>}
               {welcome?.suggestions?.length ? <section className="nw-qa-suggest" aria-labelledby="nw-qa-suggest-title">
                 <h2 id="nw-qa-suggest-title">{t('大家常问')}</h2>

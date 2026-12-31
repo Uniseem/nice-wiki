@@ -119,6 +119,7 @@ const basicFields = (config: Config) => ({
 
 // 只有选“文档”时才直接打开第一篇文档。
 const homeModeHint: Record<string, string> = {
+  auto: t('显示默认首页：「坚守传统」与「拥抱 AI」两块入口；选了首页版式时用版式。'),
   landing: t('总是先显示下面的首页主视觉。'),
   document: t('访客打开站点直接看到第一篇文档。'),
 };
