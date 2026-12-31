@@ -21,7 +21,7 @@ nice-wiki 是从零重建的微服务文档站。旧实现在 old 分支，只�
 - `make check`：合同结构、链接、隐私，约 2 秒。改了合同或文档就跑。
 - 改 OpenAPI/合同后跑 `make gen`、`make docs`；生成目录不手改，go.sum 和 pnpm lock 只由 go/pnpm 命令生成。
 - 冒烟使用独立的测试实例和端口，只监听 `127.0.0.1`，用 curl 或浏览器验证。模型联调可接 OpenRouter 的免费模型（`:free`），只给问答档位，后台任务用假供应方。用完删掉实例里的密钥数据。
-- GitLab CI 只是推送后的兜底，不等它，也不把它当编译手段。
+- 日常开发以本地检查为主，GitLab CI 提供补充检查。正式发版按本文件的发版约定执行。
 
 ## 合同
 
@@ -60,3 +60,9 @@ nice-wiki 是从零重建的微服务文档站。旧实现在 old 分支，只�
 - 提交前跑 `make privacy`。禁止出现真实邮箱、姓名、地址、电话、本机用户路径、真实 IP、密钥和访客数据；示例只用保留域名和文档地址。
 - 私有机器的连接信息只在 machine-management 仓库，不复制进本仓库。
 - 借用外部代码先核许可，标注出处、版本和版权，并登记 THIRD_PARTY_NOTICES.md。GPL 项目只参考不复制，唯一例外是 Docmost 社区版编辑器扩展（AGPL-3.0）。
+
+## Uniseem 发版约定
+
+- **macOS** 在维护者自己的 Mac 上本地构建、打包，按需在本机签名和公证。macOS 发版全程不走 CI/CD。
+- **其他平台** 由[自建 GitLab 项目](https://gitlab.anylocate.cc/anylocate/nice-wiki) 的 GitLab CI/CD 构建并打包。发版前核对流水线和标签触发条件，避免旧工作流重复构建。
+- **GitHub Releases** 只分发成品。从 GitLab 下载对应版本的发布产物，连同本地生成的 macOS 包，核对提交、版本和架构后原样上传。不要在 GitHub Actions 上重新构建或重新打包。
