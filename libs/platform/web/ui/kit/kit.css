@@ -5,14 +5,7 @@
   :where(:root) {
     --nw-radius-control: var(--radius-lg);
     --nw-radius-card: var(--radius-xl);
-    --nw-radius-page: var(--radius-3xl);
-    --nw-radius-button: 9999px;
-  }
-
-  /* 主题包自定圆角时，按钮、首页和阅读区也服从它的形状设置。 */
-  :root[data-nw-theme]:not([data-nw-theme="classic"], [data-nw-theme=""]) {
     --nw-radius-page: var(--nw-radius-card);
-    --nw-radius-button: var(--nw-radius-control);
   }
 
   ::selection {
@@ -25,11 +18,12 @@
   }
 }
 
-/* Fluent 的三档按钮及键盘焦点各自取用同一组圆角变量。 */
-:is(.fui-Button, .fui-MenuButton) {
-  --borderRadiusSmall: var(--nw-radius-button);
-  --borderRadiusMedium: var(--nw-radius-button);
-  --borderRadiusLarge: var(--nw-radius-button);
+/* 长菜单在小窗口内滚动，保留键盘导航和子菜单定位。 */
+.fui-MenuPopover {
+  max-height: calc(100dvh - 1rem);
+  max-width: calc(100vw - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* 同时控制 Card 的外框和 ::after 焦点描边。 */

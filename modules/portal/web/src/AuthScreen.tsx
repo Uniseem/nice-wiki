@@ -1,5 +1,5 @@
 import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, Caption1 } from '@fluentui/react-components';
-import { Banner, Button, Card, Center, Grid, Heading, HStack, Text, TextInput, VStack } from '@ui/kit';
+import { Banner, Button, Center, Grid, Heading, HStack, Text, TextInput, VStack } from '@ui/kit';
 import { adminLanguage, api, ApiError, CenteredSpinner, chosenAdminLanguage, errorText, findSiteLanguage, LanguageMenu, newKey, setAdminLanguage, siteLanguages, storeSession, ThemeMenu, t } from '@ui';
 import { solveChallenge } from '@ui/pow';
 import { useEffect, useState } from 'react';
@@ -96,16 +96,15 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
       <header className="absolute end-4 top-4">
         <HStack gap={1}>{step !== 'loading' && step !== 'language' && <LanguageMenu />}<ThemeMenu /></HStack>
       </header>
-      <VStack gap={6} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 27rem)"}>
+      <VStack gap={6} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 23rem)"}>
         <HStack gap={2} align="center">
           <SiteMark brand={brand} className="size-9 shrink-0 rounded-lg text-sm" />
           <span className="min-w-0 break-words text-2xl font-bold tracking-tight">{brand.name || 'nice-wiki'}</span>
         </HStack>
-        <Card padding={6} width="100%">
+        <div className="w-full">
           {step === 'loading' ? <CenteredSpinner /> : step === 'language' ? <LanguagePicker /> : (
             <VStack gap={4}>
               <VStack gap={1}>
-                {(step === 'register' || step === 'site') && <Text type="supporting" color="secondary">{t('第 {0} 步，共 {1} 步', step === 'register' ? 2 : 3, 3)}</Text>}
                 <Heading level={2} accessibilityLevel={1}>{heading[step]}</Heading>
                 {step === 'register' && <Text color="secondary">{t('这是站点唯一的超级管理员，请记好密码。')}</Text>}
               </VStack>
@@ -114,14 +113,11 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                   {step === 'site' ? (
                     <>
                       <TextInput hasAutoFocus isRequired label={t('站点名称')} placeholder={t('例如：产品文档')} value={siteName} onChange={(value) => setSiteName(value.slice(0, 120))} />
-                      <VStack gap={1}>
-                        <HStack gap={2} align="center">
-                          <Text type="label">{t('写作语言')}</Text>
-                          <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
-                          <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
-                        </HStack>
-                        <Text type="supporting" color="secondary">{t('文档原文使用的语言，也是站点的基准语言；其他语言版本从它翻译。')}</Text>
-                      </VStack>
+                      <HStack gap={2} align="center">
+                        <Text type="label">{t('写作语言')}</Text>
+                        <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
+                        <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
+                      </HStack>
                     </>
                   ) : (
                     <>
@@ -147,7 +143,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
               )}
             </VStack>
           )}
-        </Card>
+        </div>
       </VStack>
     </Center>
   );
@@ -157,12 +153,8 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
 function LanguagePicker() {
   return (
     <VStack gap={4}>
-      <VStack gap={1}>
-        {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
-        <Heading level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
-        {/* i18n-ignore：同上 */}
-        <Text color="secondary">用于后台界面和文档写作 · For the admin and the language you write in</Text>
-      </VStack>
+      {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
+      <Heading className="text-center" level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
       <Grid columns={{ minWidth: 120, max: 3 }} gap={2}>
         {siteLanguages.map((language) => (
           <Button key={language.tag} width="100%" label={language.native} onClick={() => setAdminLanguage(language.tag)} />

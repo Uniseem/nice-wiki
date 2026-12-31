@@ -49,6 +49,7 @@ const wikiTokens = {
   colorCompoundBrandStrokeHover: 'var(--accent-hover)',
   colorCompoundBrandStrokePressed: 'var(--accent-pressed)',
   colorStrokeFocus2: 'var(--focus)',
+  shadow2: 'var(--surface-shadow)',
   shadow4: 'var(--surface-shadow)',
   shadow8: 'var(--overlay-shadow)',
   shadow16: 'var(--overlay-shadow)',

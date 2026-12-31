@@ -1,5 +1,5 @@
 import { Badge, Button as FluentButton, mergeClasses } from '@fluentui/react-components';
-import { Button, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token, useRowButtonClass } from '@ui/kit';
+import { Button, ContextMenu, DropdownMenu, DropdownMenuItem, Icon, Spinner, TextInput, Token, useRowButtonClass } from '@ui/kit';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragOverEvent } from '@dnd-kit/core';
 import { ArrowDownRegular as ArrowDown, ArrowLeftRegular as ArrowLeft, ArrowUpRegular as ArrowUp, OpenRegular as ArrowUpRightFromSquare, ChevronDownRegular as ChevronDown, ChevronRightRegular as ChevronRight, MoreHorizontalRegular as Ellipsis, DocumentTextRegular as FileText, FolderArrowRightRegular as FolderArrowRight, ReOrderDotsVerticalRegular as Grip, AddRegular as Plus, StarRegular as Star, StarFilled as StarFill, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { api, ApiError, askText, cn, confirmAction, EmptyBlock, errorText, fmtRelative, notify, useHasGrant, useLoad, useStoredState, t } from '@ui';
@@ -139,6 +139,20 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
 
   const draggable = canEdit && !query;
   const dragged = dragging && live.find((doc) => doc.documentId === dragging);
+  // 右键和更多按钮都操作当前行，不必先选中该文档。
+  const documentActions = (doc: Meta) => {
+    if (!canEdit && !canPublish) return null;
+    const link = doc.state === 'published' ? publicPath(doc) : null;
+    const disabled = edgeKeys(doc);
+    return <>
+      {canEdit && <DropdownMenuItem icon={Plus} label={t('新建子文档')} onClick={() => create(doc.documentId)} />}
+      {canEdit && <DropdownMenuItem icon={FolderArrowRight} label={t('移动到…')} onClick={() => setMoving(doc)} />}
+      {canEdit && <DropdownMenuItem icon={ArrowUp} isDisabled={disabled.includes('up')} label={t('上移')} onClick={() => void reorder(doc, -1)} />}
+      {canEdit && <DropdownMenuItem icon={ArrowDown} isDisabled={disabled.includes('down')} label={t('下移')} onClick={() => void reorder(doc, 1)} />}
+      {link && <DropdownMenuItem icon={ArrowUpRightFromSquare} label={t('查看公开页')} onClick={() => window.open(link, '_blank', 'noopener')} />}
+      {canPublish && <DropdownMenuItem icon={TrashBin} variant="destructive" label={t('移入回收站')} onClick={() => void onRemove(doc)} />}
+    </>;
+  };
   return (
     <DndContext sensors={sensors} collisionDetection={pointerWithin} onDragStart={(event) => setDragging(String(event.active.id))}
       onDragOver={dragOver} onDragEnd={dropOn} onDragCancel={clearDrag}>
@@ -189,56 +203,48 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
               const active = doc.documentId === selected;
               const open = expanded.has(doc.documentId);
               const target = drop?.id === doc.documentId ? drop.position : null;
-              const link = doc.state === 'published' ? publicPath(doc) : null;
+              const actions = documentActions(doc);
+              const row = (
+                <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}
+                  expanded={open} onToggle={hasChildren ? () => toggle(doc.documentId) : undefined}>
+                  <FluentButton appearance="transparent" className={mergeClasses(rowBare, 'min-h-8 flex-1 gap-2 py-1')} title={doc.title} onClick={() => onSelect(doc.documentId)}>
+                    <span className="min-w-0">
+                      <span className={cn('block truncate', active && 'font-medium')}>{doc.title || t('无标题')}</span>
+                      {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
+                    </span>
+                    {doc.state === 'draft' && <Badge appearance="outline" color="informative" size="small" className="shrink-0">{t('草稿')}</Badge>}
+                  </FluentButton>
+                  {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
+                  {!query && (
+                    <span className={cn('flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100', active && 'opacity-100')}>
+                      <Button
+                        className="size-6 min-w-6"
+                        icon={starredList.includes(doc.documentId) ? <StarFill className="size-3.5 text-warning" /> : <Star className="size-3.5" />}
+                        isIconOnly
+                        label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => toggleStar(doc.documentId)}
+                      />
+                      {actions && (
+                        <DropdownMenu alignment="end"
+                          button={{ className: 'size-6 min-w-6', icon: <Ellipsis className="size-3.5" />, isIconOnly: true, label: t('更多'), size: 'sm', variant: 'ghost' }}>
+                          {actions}
+                        </DropdownMenu>
+                      )}
+                    </span>
+                  )}
+                </DocumentDragRow>
+              );
               return (
                 <li key={doc.documentId}>
-                  <DocumentDragRow doc={doc} enabled={draggable} dropEnabled={draggable && !banned.has(doc.documentId)} depth={depth} target={target} active={active}
-                    expanded={open} onToggle={hasChildren ? () => toggle(doc.documentId) : undefined}>
-                    <FluentButton appearance="transparent" className={mergeClasses(rowBare, 'min-h-8 flex-1 gap-2 py-1')} title={doc.title} onClick={() => onSelect(doc.documentId)}>
-                      <span className="min-w-0">
-                        <span className={cn('block truncate', active && 'font-medium')}>{doc.title || t('无标题')}</span>
-                        {trail && <span className="block truncate text-xs text-muted">{trail}</span>}
-                      </span>
-                      {doc.state === 'draft' && <Badge appearance="outline" color="informative" size="small" className="shrink-0">{t('草稿')}</Badge>}
-                    </FluentButton>
-                    {pendingUpdates.has(doc.documentId) && <Token label={t('待发布更新')} size="sm" color="orange" className="shrink-0" />}
-                    {!query && (
-                      <span className={cn('flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100', active && 'opacity-100')}>
-                        <Button
-                          className="size-6 min-w-6"
-                          icon={starredList.includes(doc.documentId) ? <StarFill className="size-3.5 text-warning" /> : <Star className="size-3.5" />}
-                          isIconOnly
-                          label={starredList.includes(doc.documentId) ? t('取消收藏') : t('收藏')}
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => toggleStar(doc.documentId)}
-                        />
-                        {(canEdit || canPublish) && (() => {
-                          const disabled = edgeKeys(doc);
-                          return (
-                            <DropdownMenu
-                              alignment="end"
-                              button={{ className: 'size-6 min-w-6', icon: <Ellipsis className="size-3.5" />, isIconOnly: true, label: t('更多'), size: 'sm', variant: 'ghost' }}
-                            >
-                              {canEdit && <DropdownMenuItem icon={Plus} label={t('新建子文档')} onClick={() => create(doc.documentId)} />}
-                              {canEdit && <DropdownMenuItem icon={FolderArrowRight} label={t('移动到…')} onClick={() => setMoving(doc)} />}
-                              {canEdit && <DropdownMenuItem icon={ArrowUp} isDisabled={disabled.includes('up')} label={t('上移')} onClick={() => void reorder(doc, -1)} />}
-                              {canEdit && <DropdownMenuItem icon={ArrowDown} isDisabled={disabled.includes('down')} label={t('下移')} onClick={() => void reorder(doc, 1)} />}
-                              {link ? <DropdownMenuItem icon={ArrowUpRightFromSquare} label={t('查看公开页')} onClick={() => window.open(link, '_blank', 'noopener')} /> : null}
-                              {canPublish && <DropdownMenuItem icon={TrashBin} variant="destructive" label={t('移入回收站')} onClick={() => void onRemove(doc)} />}
-                            </DropdownMenu>
-                          );
-                        })()}
-                      </span>
-                    )}
-                  </DocumentDragRow>
+                  {actions ? <ContextMenu label={doc.title || t('无标题')} menuContent={actions}>{row}</ContextMenu> : row}
                 </li>
               );
             })}
           </ul>
         )}
         {draggable && <RootDrop dragging={!!dragging} active={drop?.id === null} />}
-        {draggable && rows.length > 0 && <p className="px-2 pt-3 text-xs text-muted pointer-coarse:hidden">{t('拖动文档可以调整顺序和层级。')}</p>}
       </nav>
       {canTrash && (
         <div className="border-t border-separator p-2">

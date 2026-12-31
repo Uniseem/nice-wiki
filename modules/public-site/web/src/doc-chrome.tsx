@@ -26,7 +26,7 @@ const useStyles = makeStyles({
   treeMain: { whiteSpace: 'normal', minWidth: 0 },
   treeLink: { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300 },
   treeCurrent: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold, ':hover': { color: tokens.colorNeutralForeground1 } },
-  treeItemCurrent: { backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow4, ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover } },
+  treeItemCurrent: { backgroundColor: tokens.colorBrandBackground2, ':hover': { backgroundColor: tokens.colorBrandBackground2Hover } },
   crumbs: { marginBottom: tokens.spacingVerticalM },
   adjacent: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalL, marginTop: tokens.spacingVerticalXXXL },
   adjacentLink: { display: 'block', color: 'inherit', textDecorationLine: 'none', borderRadius: tokens.borderRadiusMedium },

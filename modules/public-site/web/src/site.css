@@ -166,8 +166,6 @@ body[data-page="home"] .nw-site-header { border-color: transparent; }
   .nw-toc-mobile,
   #nw-doc-footer,
   .nw-prose [data-control],
-  .nw-field,
-  .nw-glass,
   #nw-qa-root {
     display: none !important;
   }
@@ -195,11 +193,10 @@ body[data-page="home"] .nw-site-header { border-color: transparent; }
 .nw-site-header { view-transition-name: nw-header; }
 .nw-sidebar { view-transition-name: nw-sidebar; }
 .nw-progress { view-transition-name: nw-progress; }
-/* 站标单独过渡：各页都在最左边，切换时原地保持；首页只有图标，进问答页、文档页时站名淡入，不随整条页头闪过。 */
+/* 站标和站名分别过渡，保持同一位置。 */
 .nw-brand > img { view-transition-name: nw-brand-mark; }
-body:not([data-page="home"]) .nw-brand > span { view-transition-name: nw-brand-name; }
-::view-transition-group(nw-brand-mark), ::view-transition-group(nw-brand-name), ::view-transition-group(nw-field) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
-::view-transition-old(nw-field), ::view-transition-new(nw-field) { animation-duration: .5s; }
+.nw-brand > .truncate { view-transition-name: nw-brand-name; }
+::view-transition-group(nw-brand-mark), ::view-transition-group(nw-brand-name) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
 ::view-transition-old(root) { animation: nw-page-out .18s cubic-bezier(.4,0,1,1) both; }
 ::view-transition-new(root) { animation: nw-page-in .36s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes nw-page-out { to { opacity: 0; } }
@@ -208,14 +205,8 @@ body:not([data-page="home"]) .nw-brand > span { view-transition-name: nw-brand-n
   @view-transition { navigation: none; }
 }
 
-/* 字母点阵背景（field.ts 交给 Web Worker 画，颜色取前景色）：铺满窗口、中间略淡、单独一个合成层；跨页面时原地交叉淡化，不随页面平移。 */
-.nw-field { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; color: var(--foreground); will-change: transform; view-transition-name: nw-field; -webkit-mask-image: radial-gradient(ellipse 62% 52% at 50% 40%, rgb(0 0 0 / .42), #000 78%); mask-image: radial-gradient(ellipse 62% 52% at 50% 40%, rgb(0 0 0 / .42), #000 78%); }
 /* 文档页的问答浮窗采用实色底，正文滚动时也方便阅读。 */
 .nw-qa-window { background: var(--overlay); border-radius: var(--nw-radius-page); box-shadow: var(--overlay-shadow); }
-/* 问答页的磨砂玻璃：盖在点阵上，模糊加底色，保证阅读。 */
-.nw-glass { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: color-mix(in srgb, var(--background) 55%, transparent); -webkit-backdrop-filter: blur(6px) saturate(115%); backdrop-filter: blur(6px) saturate(115%); will-change: opacity; }
-body[data-page="ask"] .nw-agent-main { position: relative; z-index: 1; }
-body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 @keyframes nw-fade-in { from { opacity: 0; } }
 
 /* 点阵加载：3×3 小方点按顺时针逐格跳亮，中心点慢闪。 */
@@ -263,14 +254,9 @@ body[data-page="ask"] .nw-site-header { background: transparent; -webkit-backdro
 @keyframes nw-trace-label { from { opacity: 0; translate: 0 3px; } }
 @keyframes nw-trace-ping { 0% { opacity: .45; scale: 1; } 80%, 100% { opacity: 0; scale: 1.7; } }
 
-/* 新提问从输入框方向轻轻升起；空白问答页的标题、说明、示例和文档入口依次浮现。 */
+/* 新提问从输入框方向轻轻升起。 */
 [data-live] > .nw-qa-question { animation: nw-question-in .42s cubic-bezier(.2,.8,.2,1) both; transform-origin: 100% 100%; }
 @keyframes nw-question-in { from { opacity: 0; translate: 0 12px; scale: .98; } }
-.nw-qa-empty > * { animation: nw-rise .6s cubic-bezier(.2,.8,.2,1) both; }
-.nw-qa-empty > :nth-child(2) { animation-delay: .06s; }
-.nw-qa-empty > :nth-child(3) { animation-delay: .12s; }
-.nw-qa-empty > :nth-child(4) { animation-delay: .18s; }
-@keyframes nw-rise { from { opacity: 0; translate: 0 10px; } }
 
 /* 阅读进度在明暗主题中沿用正文颜色。 */
 .nw-qa-read-progress { appearance: none; overflow: hidden; border: 0; border-radius: 999px; background: var(--color-default); color: var(--color-foreground); }
@@ -353,10 +339,10 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
 .nw-qa-page[data-empty="true"] { justify-content: center; }
 .nw-qa-page[data-empty="true"] .nw-qa-thread { flex: 0 1 auto; }
 .nw-qa-page[data-empty="true"] .nw-qa-scroll { padding-block: 1.5rem; }
-.nw-qa-empty { max-width: var(--nw-qa-width); margin: 0 auto; padding: 1rem 0; text-align: center; }
-.nw-qa-empty h1 { font-size: clamp(2rem, 4vw, 3rem); font-weight: 600; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
+.nw-qa-empty { max-width: 44rem; margin: 0 auto; padding: 1rem 0; text-align: center; }
+.nw-qa-empty h1 { font-size: clamp(1.75rem, 3vw, 2.25rem); font-weight: 600; line-height: 1.2; letter-spacing: -.03em; text-wrap: balance; }
 .nw-qa-form .fui-Textarea { border-radius: var(--nw-radius-card); }
-.nw-qa-page .nw-qa-form .fui-Textarea { padding: .5rem; box-shadow: var(--surface-shadow); }
+.nw-qa-page .nw-qa-form .fui-Textarea { padding: .5rem; }
 .nw-qa-intro { max-width: 38rem; margin: 1.1rem auto 0; font-size: 1rem; line-height: 1.7; color: var(--muted); text-wrap: pretty; }
 .nw-qa-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: .65rem; margin-top: 1.8rem; }
 .nw-qa-topics { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .25rem 1.5rem; max-width: 36rem; margin: 1.6rem auto 0; text-align: start; }
@@ -390,7 +376,7 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
   .nw-qa-page[data-empty="true"] .nw-qa-scroll { padding-block: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nw-welcome-name, .nw-welcome-choices, .nw-agent-main, body[data-page="doc"] .nw-document, .nw-qa-loading, .nw-qa-trace-label, .nw-qa-trace-item, .nw-qa-trace-node::after, .nw-qa-question, .nw-qa-empty > * { animation: none !important; }
+  .nw-welcome-name, .nw-welcome-choices, .nw-agent-main, body[data-page="doc"] .nw-document, .nw-qa-loading, .nw-qa-trace-label, .nw-qa-trace-item, .nw-qa-trace-node::after, .nw-qa-question { animation: none !important; }
   .nw-matrix i { animation: none; opacity: .45; }
   .nw-welcome-choice, .nw-welcome-arrow, .nw-qa-tool-collapse, .nw-qa-trace-chevron { transition: none; }
 }
@@ -426,39 +412,62 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
   .nw-home[data-nw-home-layout="editorial"] .nw-home-hero:has(.nw-home-image) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 }
 
-/* —— 问答页空态：Fluent 头像、推荐问题网格 —— */
-.nw-qa-empty-avatar { margin-bottom: 1rem; }
+/* 提问与文档入口按内容排成列表，标题和链接共用起始线。 */
 .nw-qa-suggest { margin-top: 2rem; text-align: start; }
-.nw-qa-suggest > header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
-.nw-qa-suggest h2 { font-size: .875rem; font-weight: 600; color: var(--foreground); }
-.nw-qa-suggest header span { display: inline-flex; align-items: center; gap: .25rem; font-size: .75rem; color: var(--muted); }
-.nw-qa-suggest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.nw-qa-suggest-grid .nw-qa-suggest-item { justify-content: flex-start; max-width: none; width: 100%; text-align: start; font-family: var(--font-sans); }
+.nw-qa-suggest h2 { font-weight: 600; margin-bottom: .5rem; }
+.nw-qa-suggest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; }
+.nw-qa-suggest-grid .nw-qa-suggest-item {
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: start;
+  font-weight: 400;
+  padding-block: .75rem;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 640px) { .nw-qa-suggest-grid { grid-template-columns: 1fr; } }
 
-/* 首页在脚本接管前后共用同一组排版与卡片形状。 */
-.nw-paths { flex: 1; display: flex; width: 100%; min-width: 0; }
-#nw-home { min-width: 0; }
-#nw-home .fui-Card { --fui-Card--border-radius: var(--nw-radius-page); box-shadow: var(--surface-shadow); }
-#nw-home .fui-Input { border-radius: var(--nw-radius-button); padding-inline: 1rem; }
-#nw-home .fui-Input:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-#nw-home form .fui-Button { width: 46px; min-width: 46px; height: 46px; }
-#nw-home [data-home-choice] { min-height: 44px; padding-inline: 1.25rem; }
-#nw-home li a > svg { flex-shrink: 0; }
-#nw-home [data-home-choice]:dir(rtl) svg, #nw-home li a:dir(rtl) > svg:last-child { transform: scaleX(-1); }
-@media (max-width: 480px) {
-  #nw-home kbd { display: none; }
+.nw-paths { flex: 1; width: 100%; min-width: 0; }
+.nw-home-index {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 46rem;
+  margin-inline: auto;
+  gap: 2.5rem clamp(2rem, 6vw, 5rem);
+  padding: clamp(2rem, 7vw, 5.5rem) clamp(1.25rem, 4vw, 3rem);
+  overflow-wrap: anywhere;
 }
-#nw-home:not(:has(> .fui-FluentProvider)) { max-width: 48rem; margin: 0 auto; padding: 3rem 1.5rem; display: grid; gap: 1rem; }
-#nw-home > h1 { font-size: clamp(2.25rem, 5vw, 3.75rem); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
-#nw-home > p { color: var(--muted); text-align: center; }
-#nw-home > section { min-width: 0; overflow-wrap: anywhere; padding: 1.5rem; border-radius: var(--nw-radius-page); background: var(--surface); }
-#nw-home > section h2 { font-size: 1.4375rem; font-weight: 600; }
-#nw-home > section :is(li, p, form) { margin-block-start: .875rem; }
-#nw-home > section a { font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
+@media (min-width: 840px) {
+  .nw-home-index:has(#nw-path-ai) { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 70rem; }
+}
+.nw-home-index header { grid-column: 1 / -1; }
+.nw-home-index h1 { font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.2; font-weight: 600; letter-spacing: -.03em; }
+.nw-home-index header p { margin-top: .75rem; line-height: 1.65; }
+.nw-home-index p { color: var(--muted); font-size: 1rem; }
+.nw-home-index section { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.nw-home-index h2 { font-size: 1.25rem; font-weight: 600; line-height: 1.4; }
+.nw-home-index section:only-of-type h2 { @apply sr-only; }
+.nw-home-index .nw-index-search {
+  justify-content: flex-start;
+  gap: .5rem;
+  color: var(--muted);
+  font-weight: 400;
+  background-color: var(--field-background);
+}
+.nw-home-index .nw-index-search:hover { background-color: var(--surface-secondary); }
+.nw-index-search kbd { margin-inline-start: auto; font: 500 .8125rem var(--font-sans); }
+.nw-home-index form { display: flex; gap: .5rem; }
+.nw-home-index form > :first-child { flex: 1; min-width: 0; }
+.nw-home-index form .fui-Button { min-width: 42px; }
+.nw-home-index :is(.fui-Input, .nw-index-search) { min-height: 42px; font-size: 1rem; }
+.nw-home-index li { border-bottom: 1px solid var(--separator); }
+.nw-home-index li a { display: flex; align-items: center; gap: .75rem; padding-block: .875rem; font-size: 1rem; line-height: 1.5; }
+.nw-home-index li svg { flex-shrink: 0; color: var(--muted); }
+.nw-home-index li a:hover, .nw-home-index [data-home-choice]:hover { text-decoration: underline; text-underline-offset: .2em; }
+.nw-home-index [data-home-choice] { align-self: flex-start; padding-inline: 0; font-weight: 600; color: var(--foreground); }
+.nw-home-index [data-home-choice]:dir(rtl) svg { transform: scaleX(-1); }
 
-/* 文档页的左右导航留在底色上，阅读区按主题设置控制行宽。 */
-.nw-site-header { background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--separator); }
+/* 文档、导航共用页面底色，阅读行宽取自外观包。 */
+.nw-site-header { background: var(--background); border-bottom: 1px solid var(--separator); }
 .nw-header-inner { max-width: 1440px; height: 64px; margin-inline: auto; padding-inline: 1.5rem; gap: .75rem; }
 .nw-brand { font-size: 1.25rem; line-height: 1.5rem; font-weight: 700; letter-spacing: -.025em; gap: .625rem; }
 .nw-brand > img:not([src^="data:"]) { height: 2rem; }
@@ -468,17 +477,8 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
 .nw-reading-layout { max-width: 1504px; margin-inline: auto; padding-inline: 1.5rem; gap: 1.5rem; }
 .nw-sidebar { top: 64px; width: 264px; max-height: calc(100dvh - 64px); padding: 2rem 0; overscroll-behavior: contain; scrollbar-width: thin; }
 .nw-document { padding-block: 1.5rem 4rem; }
-.nw-article { max-width: calc(var(--nw-content-width) + 2 * var(--page-inset, 0px)); }
-@media screen {
-  .nw-article {
-    --page-inset: clamp(1.5rem, 3.5vw, 3.5rem);
-    padding: var(--page-inset);
-    background: var(--surface);
-    border-radius: var(--nw-radius-page);
-    box-shadow: var(--surface-shadow);
-  }
-}
-.nw-document-title { margin: 0 0 1.25rem; font-size: clamp(2rem, 3.2vw, 2.625rem); line-height: 1.2; font-weight: 600; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.nw-article { max-width: var(--nw-content-width); padding: 1rem 0; }
+.nw-document-title { margin: 0 0 1.25rem; font-size: clamp(1.875rem, 3vw, 2.25rem); line-height: 1.2; font-weight: 600; letter-spacing: -.03em; overflow-wrap: anywhere; }
 #nw-content.nw-prose > p:first-child { color: var(--muted); font-size: 1.125rem; line-height: 1.75; }
 #nw-content.nw-prose :is(ul, ol) { margin-block: .875rem; padding-inline-start: 1.5rem; }
 #nw-content.nw-prose li { margin-block: .25rem; }
@@ -518,9 +518,8 @@ body[data-page="doc"] .nw-document { animation: nw-enter .45s cubic-bezier(.2,.8
 @media (max-width: 767px) { .nw-footer-inner { flex-direction: column; align-items: flex-start; gap: 1rem; padding-block: 1.5rem 1rem; } .nw-footer-bottom { align-items: flex-start; } .nw-footer-bottom > div { justify-content: flex-start; text-align: start; } }
 @media (max-width: 1023px) { .nw-reading-layout { padding-inline: 1rem; } .nw-header-inner { padding-inline: 1rem; } }
 @media screen and (max-width: 640px) {
-  .nw-reading-layout { padding-inline: 0; }
+  .nw-reading-layout { padding-inline: 1.25rem; }
   .nw-document { padding: .5rem 0 2rem; }
-  .nw-article { --page-inset: 1.25rem; padding-block: 1.75rem; }
   .nw-document-title { font-size: 1.875rem; }
   .nw-brand { font-size: 1.0625rem; }
 }

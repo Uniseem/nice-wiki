@@ -48,6 +48,8 @@ export function Outline({ editor, scroller, wide = false }: { editor: Editor; sc
     };
   }, [editor, scroller, headings.length]);
 
+  if (!headings.length) return null;
+
   const jump = (index: number) => {
     picked.current = index;
     setActive(index);
@@ -58,24 +60,22 @@ export function Outline({ editor, scroller, wide = false }: { editor: Editor; sc
     // 加宽编辑区时要更宽的编辑区才显示大纲，把位置让给正文。
     <aside aria-label={t('大纲')} className={cn('sticky top-16 hidden max-h-[calc(100dvh-9rem)] w-52 shrink-0 self-start overflow-y-auto pb-6 pt-10', wide ? '@7xl:block' : '@5xl:block')}>
       <div className="mb-2 text-xs font-medium text-muted">{t('大纲')}</div>
-      {headings.length ? (
-        <ul className="flex flex-col border-s border-separator">
-          {headings.map((heading, index) => (
-            <li key={index}>
-              <Link
-                as="button"
-                appearance={index === active ? undefined : 'subtle'}
-                className={cn('-ms-px block w-full truncate border-s py-1 pe-1 text-start text-[13px] leading-5', index === active ? 'border-accent font-medium' : 'border-transparent')}
-                style={{ paddingInlineStart: `${(heading.level - 2) * 12 + 12}px` }}
-                title={heading.text}
-                onClick={() => jump(index)}
-              >
-                {heading.text || t('（空标题）')}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="text-xs leading-5 text-muted">{t('正文里的标题会显示在这里。')}</p>}
+      <ul className="flex flex-col border-s border-separator">
+        {headings.map((heading, index) => (
+          <li key={index}>
+            <Link
+              as="button"
+              appearance={index === active ? undefined : 'subtle'}
+              className={cn('-ms-px block w-full truncate border-s py-1 pe-1 text-start text-[13px] leading-5', index === active ? 'border-accent font-medium' : 'border-transparent')}
+              style={{ paddingInlineStart: `${(heading.level - 2) * 12 + 12}px` }}
+              title={heading.text}
+              onClick={() => jump(index)}
+            >
+              {heading.text || t('（空标题）')}
+            </Link>
+          </li>
+        ))}
+      </ul>
     </aside>
   );
 }

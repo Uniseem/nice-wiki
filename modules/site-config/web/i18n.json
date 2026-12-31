@@ -271,22 +271,6 @@
   "id": "Alamat publik",
   "ar": "العنوان العام"
  },
- "公开站的按钮、链接等强调色。": {
-  "zh-Hant": "公開網站的按鈕、連結等強調色。",
-  "en": "Accent color for buttons, links and more on the public site.",
-  "ja": "公開サイトのボタンやリンクなどの強調色。",
-  "ko": "공개 사이트의 버튼, 링크 등에 쓰이는 강조 색상입니다.",
-  "fr": "Couleur d'accent des boutons, liens, etc. du site public.",
-  "de": "Akzentfarbe für Schaltflächen, Links usw. der öffentlichen Website.",
-  "es": "Color de énfasis para botones, enlaces, etc. del sitio público.",
-  "pt": "Cor de destaque para botões, links etc. do site público.",
-  "ru": "Акцентный цвет кнопок, ссылок и т. п. на публичном сайте.",
-  "it": "Colore di accento per pulsanti, link e altro sul sito pubblico.",
-  "vi": "Màu nhấn cho nút, liên kết… trên trang công khai.",
-  "th": "สีเน้นของปุ่ม ลิงก์ ฯลฯ บนเว็บไซต์สาธารณะ",
-  "id": "Warna aksen untuk tombol, tautan, dan lainnya di situs publik.",
-  "ar": "لون التمييز للأزرار والروابط وغيرها في الموقع العام."
- },
  "关闭后保留内容，但不再显示。": {
   "zh-Hant": "關閉後保留內容，但不再顯示。",
   "en": "When off, the content is kept but no longer shown.",
@@ -526,54 +510,6 @@
   "th": "ป้ายเล็กที่แสดงเหนือหัวข้อหลัก เว้นว่างได้",
   "id": "Label kecil yang tampil di atas judul utama. Boleh dikosongkan.",
   "ar": "تسمية صغيرة تظهر فوق العنوان الرئيسي، ويمكن تركها فارغة."
- },
- "显示在公开站每个页面底部。": {
-  "zh-Hant": "顯示在公開網站每個頁面底部。",
-  "en": "Shown at the bottom of every public page.",
-  "ja": "公開サイトの各ページ下部に表示されます。",
-  "ko": "공개 사이트 모든 페이지 하단에 표시됩니다.",
-  "fr": "Affiché en bas de chaque page publique.",
-  "de": "Wird unten auf jeder öffentlichen Seite angezeigt.",
-  "es": "Se muestra al pie de cada página pública.",
-  "pt": "Exibido no rodapé de todas as páginas públicas.",
-  "ru": "Показывается внизу каждой публичной страницы.",
-  "it": "Mostrato in fondo a ogni pagina pubblica.",
-  "vi": "Hiển thị ở cuối mọi trang công khai.",
-  "th": "แสดงที่ด้านล่างของทุกหน้าสาธารณะ",
-  "id": "Ditampilkan di bagian bawah setiap halaman publik.",
-  "ar": "يظهر أسفل كل صفحة عامة."
- },
- "显示在公开站每个页面顶部的一条通知，访客可以关闭。": {
-  "zh-Hant": "顯示在公開網站每個頁面頂部的一則通知，訪客可以關閉。",
-  "en": "A notice at the top of every public page. Visitors can dismiss it.",
-  "ja": "公開サイトの各ページ上部に表示するお知らせです。訪問者は閉じることができます。",
-  "ko": "공개 사이트 모든 페이지 상단에 표시되는 알림입니다. 방문자가 닫을 수 있습니다.",
-  "fr": "Un avis en haut de chaque page publique. Les visiteurs peuvent le fermer.",
-  "de": "Ein Hinweis oben auf jeder öffentlichen Seite. Besucher können ihn schließen.",
-  "es": "Un aviso en la parte superior de cada página pública. Los visitantes pueden cerrarlo.",
-  "pt": "Um aviso no topo de cada página pública. Os visitantes podem fechá-lo.",
-  "ru": "Уведомление вверху каждой публичной страницы. Посетители могут его закрыть.",
-  "it": "Un avviso in cima a ogni pagina pubblica. I visitatori possono chiuderlo.",
-  "vi": "Một thông báo ở đầu mọi trang công khai. Khách có thể đóng nó.",
-  "th": "ประกาศที่ด้านบนของทุกหน้าสาธารณะ ผู้เยี่ยมชมปิดได้",
-  "id": "Pemberitahuan di bagian atas setiap halaman publik. Pengunjung dapat menutupnya.",
-  "ar": "إشعار أعلى كل صفحة عامة، ويمكن للزوار إغلاقه."
- },
- "显示在公开站页头、浏览器标签和搜索结果里。": {
-  "zh-Hant": "顯示在公開網站頁首、瀏覽器分頁和搜尋結果中。",
-  "en": "Shown in the public site header, browser tabs and search results.",
-  "ja": "公開サイトのヘッダー、ブラウザのタブ、検索結果に表示されます。",
-  "ko": "공개 사이트 머리글, 브라우저 탭, 검색 결과에 표시됩니다.",
-  "fr": "Affiché dans l'en-tête du site public, les onglets du navigateur et les résultats de recherche.",
-  "de": "Wird im Kopfbereich der öffentlichen Website, in Browser-Tabs und Suchergebnissen angezeigt.",
-  "es": "Se muestra en la cabecera del sitio público, las pestañas del navegador y los resultados de búsqueda.",
-  "pt": "Exibido no cabeçalho do site público, nas abas do navegador e nos resultados de busca.",
-  "ru": "Показывается в шапке публичного сайта, вкладках браузера и результатах поиска.",
-  "it": "Mostrato nell'intestazione del sito pubblico, nelle schede del browser e nei risultati di ricerca.",
-  "vi": "Hiển thị ở đầu trang công khai, tab trình duyệt và kết quả tìm kiếm.",
-  "th": "แสดงในส่วนหัวของเว็บไซต์สาธารณะ แท็บเบราว์เซอร์ และผลการค้นหา",
-  "id": "Ditampilkan di header situs publik, tab browser, dan hasil pencarian.",
-  "ar": "يظهر في رأس الموقع العام وعلامات تبويب المتصفح ونتائج البحث."
  },
  "显示在公开站页头站名左侧。建议透明背景的方形或横向图片。": {
   "zh-Hant": "顯示在公開網站頁首網站名稱左側。建議使用透明背景的方形或橫向圖片。",
@@ -1983,22 +1919,6 @@
   "id": "Belum ada tautan navigasi.",
   "ar": "لا توجد روابط تنقل بعد."
  },
- "链接按列表顺序出现在首页、文档和问答页。": {
-  "zh-Hant": "連結依清單順序顯示在首頁、文件和問答頁。",
-  "en": "Links appear in this order on the home, document, and Q&A pages.",
-  "ja": "リンクはこの順番でホーム、文書、質問応答ページに表示されます。",
-  "ko": "링크는 이 순서대로 홈, 문서, 질의응답 페이지에 표시됩니다.",
-  "fr": "Les liens s’affichent dans cet ordre sur l’accueil, les documents et la page de questions-réponses.",
-  "de": "Links erscheinen in dieser Reihenfolge auf der Startseite, in Dokumenten und auf der Frageseite.",
-  "es": "Los enlaces aparecen en este orden en Inicio, los documentos y la página de preguntas y respuestas.",
-  "pt": "Os links aparecem nesta ordem na página inicial, nos documentos e na página de perguntas e respostas.",
-  "ru": "Ссылки в этом порядке отображаются на главной, в документах и на странице вопросов.",
-  "it": "I link appaiono in quest’ordine nella home, nei documenti e nelle pagine delle domande.",
-  "vi": "Liên kết xuất hiện theo thứ tự này trên trang chủ, tài liệu và trang hỏi đáp.",
-  "th": "ลิงก์จะแสดงตามลำดับนี้ในหน้าแรก เอกสาร และหน้าถามตอบ",
-  "id": "Tautan tampil dalam urutan ini di beranda, dokumen, dan halaman tanya jawab.",
-  "ar": "تظهر الروابط بهذا الترتيب على الصفحة الرئيسية والمستندات وصفحة الأسئلة والأجوبة."
- },
  "填写静态市场的 market.json 地址或兼容的市场站点地址。": {
   "zh-Hant": "填寫靜態市場的 market.json 網址或相容的市場站點網址。",
   "en": "Enter the market.json URL or the URL of a compatible market.",
@@ -2415,38 +2335,6 @@
   "id": "Unggah berkas HTML",
   "ar": "رفع ملف HTML"
  },
- "上传你自己做的页面，按钮跳到哪里由你决定。": {
-  "zh-Hant": "上傳你自己做的頁面，按鈕跳到哪裡由你決定。",
-  "en": "Upload your own page; you decide where its buttons go.",
-  "ja": "自作のページをアップロードします。ボタンの遷移先は自由です。",
-  "ko": "직접 만든 페이지를 올리고 버튼 이동 위치를 직접 정합니다.",
-  "fr": "Importez votre propre page ; vous choisissez où mènent ses boutons.",
-  "de": "Eigene Seite hochladen; wohin die Buttons führen, bestimmen Sie.",
-  "es": "Sube tu propia página; tú decides adónde llevan sus botones.",
-  "pt": "Envie sua própria página; você decide para onde vão os botões.",
-  "ru": "Загрузите свою страницу; куда ведут кнопки, решаете вы.",
-  "it": "Carica la tua pagina; decidi tu dove portano i pulsanti.",
-  "vi": "Tải lên trang của bạn; bạn tự quyết các nút dẫn đến đâu.",
-  "th": "อัปโหลดหน้าของคุณเอง ปุ่มจะไปที่ไหนคุณกำหนดเอง",
-  "id": "Unggah halaman Anda sendiri; Anda yang menentukan tujuan tombolnya.",
-  "ar": "ارفع صفحتك الخاصة؛ وأنت تحدد وجهة أزرارها."
- },
- "两块入口：「坚守传统」进文档，「拥抱 AI」进问答。": {
-  "zh-Hant": "兩塊入口：「堅守傳統」進文件，「擁抱 AI」進問答。",
-  "en": "Two entry cards: “Keep it classic” opens the docs, “Embrace AI” opens Q&A.",
-  "ja": "2 つの入口：「従来どおり」はドキュメントへ、「AI を活用」は問答へ。",
-  "ko": "두 개의 입구: '전통 그대로'는 문서로, 'AI와 함께'는 질의응답으로.",
-  "fr": "Deux entrées : « Rester classique » ouvre la doc, « Adopter l’IA » ouvre les questions.",
-  "de": "Zwei Einstiege: „Klassisch bleiben“ öffnet die Doku, „KI nutzen“ die Fragen.",
-  "es": "Dos entradas: «Lo clásico» abre la documentación, «Abrazar la IA» abre las preguntas.",
-  "pt": "Duas entradas: «Manter o clássico» abre a documentação, «Abraçar a IA» abre as perguntas.",
-  "ru": "Два входа: «По-старому» ведёт в документацию, «С ИИ» — к вопросам.",
-  "it": "Due ingressi: «Resta classico» apre la documentazione, «Abbraccia l’IA» apre le domande.",
-  "vi": "Hai lối vào: “Giữ truyền thống” mở tài liệu, “Đón nhận AI” mở hỏi đáp.",
-  "th": "สองทางเข้า: “แบบดั้งเดิม” ไปเอกสาร “ใช้ AI” ไปถามตอบ",
-  "id": "Dua pintu masuk: “Tetap klasik” ke dokumen, “Rangkul AI” ke tanya jawab.",
-  "ar": "مدخلان: «التمسك بالتقليدي» يفتح المستندات، و«احتضان الذكاء الاصطناعي» يفتح الأسئلة."
- },
  "传统文档": {
   "zh-Hant": "傳統文件",
   "en": "Docs",
@@ -2686,21 +2574,5 @@
   "th": "หน้าแรกเริ่มต้น",
   "id": "Beranda bawaan",
   "ar": "الصفحة الرئيسية الافتراضية"
- },
- "显示默认首页：「坚守传统」与「拥抱 AI」两块入口；选了首页版式时用版式。": {
-  "zh-Hant": "顯示預設首頁：「堅守傳統」與「擁抱 AI」兩塊入口；選了首頁版式時用版式。",
-  "en": "Shows the default home page with “Keep it classic” and “Embrace AI” entries; uses the layout if one is chosen.",
-  "ja": "既定のホーム（「従来どおり」と「AI を活用」の 2 つの入口）を表示。レイアウトを選ぶとそれを使います。",
-  "ko": "기본 홈(‘전통 그대로’와 ‘AI와 함께’ 두 입구)을 표시하고, 레이아웃을 고르면 그것을 사용합니다.",
-  "fr": "Affiche l’accueil par défaut avec les entrées « Rester classique » et « Adopter l’IA » ; utilise la mise en page choisie le cas échéant.",
-  "de": "Zeigt die Standard-Startseite mit „Klassisch bleiben“ und „KI nutzen“; mit gewähltem Layout dieses.",
-  "es": "Muestra el inicio predeterminado con «Lo clásico» y «Abrazar la IA»; usa el diseño si eliges uno.",
-  "pt": "Mostra a página inicial padrão com «Manter o clássico» e «Abraçar a IA»; usa o layout se escolher um.",
-  "ru": "Показывает стандартную главную с входами «По-старому» и «С ИИ»; если выбран макет — его.",
-  "it": "Mostra la home predefinita con «Resta classico» e «Abbraccia l’IA»; usa il layout se ne scegli uno.",
-  "vi": "Hiển thị trang chủ mặc định với hai lối vào “Giữ truyền thống” và “Đón nhận AI”; dùng bố cục nếu đã chọn.",
-  "th": "แสดงหน้าแรกเริ่มต้นที่มีทางเข้า “แบบดั้งเดิม” และ “ใช้ AI” หากเลือกเลย์เอาต์จะใช้เลย์เอาต์นั้น",
-  "id": "Menampilkan beranda bawaan dengan pintu “Tetap klasik” dan “Rangkul AI”; memakai tata letak jika dipilih.",
-  "ar": "يعرض الصفحة الرئيسية الافتراضية بمدخلي «التمسك بالتقليدي» و«احتضان الذكاء الاصطناعي»؛ ويستخدم التخطيط إن اخترته."
  }
 }

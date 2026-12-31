@@ -46,11 +46,6 @@
   }
 }
 
-.nw-auth .fui-Card {
-  --fui-Card--border-radius: var(--nw-radius-page);
-  box-shadow: var(--surface-shadow);
-}
-
 .nw-auth .fui-Input {
   min-height: 42px;
   font-size: 1rem;

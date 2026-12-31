@@ -5,9 +5,9 @@
   --font-sans: "Figtree Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", "DejaVu Sans Mono", monospace;
   --radius-md: .375rem;
-  --radius-lg: .625rem;
-  --radius-xl: .75rem;
-  --radius-3xl: 1.75rem;
+  --radius-lg: .5rem;
+  --radius-xl: .625rem;
+  --radius-3xl: .875rem;
 }
 
 /* Fluent 组件与 Tailwind 都从这里取色。外观包可覆盖同名变量。 */
@@ -15,21 +15,21 @@
   :root,
   [data-theme="light"] {
     --nw-font-body: var(--font-sans);
-    --background: #f3efe7;
+    --background: #fdfcf9;
     --foreground: #251f1d;
     --surface: #ffffff;
-    --surface-secondary: #f1f1f1;
-    --surface-tertiary: #e2e2e2;
+    --surface-secondary: #f5f4f0;
+    --surface-tertiary: #eae9e4;
     --overlay: #ffffff;
-    --muted: #474747;
-    --default: rgb(0 0 0 / 6%);
+    --muted: #67655f;
+    --default: rgb(48 38 24 / 5%);
     --default-foreground: var(--foreground);
     --field-background: #ffffff;
-    --border: #d4d4d4;
-    --separator: rgb(0 0 0 / 8%);
+    --border: #d8d7d1;
+    --separator: rgb(48 38 24 / 11%);
     --accent: #211f20;
     --accent-foreground: #ffffff;
-    --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --accent-soft: color-mix(in srgb, var(--accent) 8%, var(--surface));
     --accent-soft-foreground: var(--accent);
     --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--accent-foreground));
     --accent-pressed: color-mix(in srgb, var(--accent) 76%, var(--accent-foreground));
@@ -43,21 +43,17 @@
     --success: #2f7d33;
     --success-foreground: #ffffff;
     --success-soft: #f1faf1;
-    --nw-book-background: #fae19e;
-    --nw-book-foreground: #4b3900;
-    --nw-chat-background: #b9d7ff;
-    --nw-chat-foreground: #003978;
-    --surface-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 12px rgb(0 0 0 / 4%);
+    --surface-shadow: none;
     --field-shadow: none;
-    --overlay-shadow: 0 2px 4px rgb(0 0 0 / 5%), 0 4px 12px rgb(0 0 0 / 10%);
+    --overlay-shadow: 0 0 0 1px var(--separator), 0 4px 14px rgb(0 0 0 / 8%);
   }
   :is(.dark, [data-theme="dark"]) {
-    --background: #1f1e23;
+    --background: #1d1d1c;
     --foreground: #ffffff;
-    --surface: #262626;
-    --surface-secondary: #1b1b1b;
-    --surface-tertiary: #383838;
-    --overlay: #1b1b1b;
+    --surface: #222221;
+    --surface-secondary: #272726;
+    --surface-tertiary: #353534;
+    --overlay: #292928;
     --muted: #b4b4b4;
     --default: rgb(255 255 255 / 10%);
     --default-foreground: #ffffff;
@@ -80,12 +76,7 @@
     --success: #90ca90;
     --success-foreground: #000000;
     --success-soft: #052505;
-    --nw-book-background: #453a1c;
-    --nw-book-foreground: #eec448;
-    --nw-chat-background: #253c5a;
-    --nw-chat-foreground: #a1caff;
-    --surface-shadow: 0 2px 8px rgb(0 0 0 / 20%), inset 0 0 0 1px var(--separator);
-    --overlay-shadow: 0 4px 12px rgb(0 0 0 / 45%), inset 0 0 0 1px var(--separator);
+    --overlay-shadow: 0 0 0 1px var(--separator), 0 4px 14px rgb(0 0 0 / 25%);
   }
 }
 

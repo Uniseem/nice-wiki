@@ -3,7 +3,7 @@ import { makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 const useRowStyles = makeStyles({
   row: {
     justifyContent: 'flex-start', textAlign: 'start', fontWeight: tokens.fontWeightRegular, minWidth: 0, maxWidth: 'none', height: 'auto',
-    paddingInline: tokens.spacingHorizontalS, borderRadius: 'var(--nw-radius-control)', color: 'inherit',
+    paddingInline: tokens.spacingHorizontalS, borderRadius: tokens.borderRadiusMedium, color: 'inherit',
   },
   bare: { paddingInline: 0 },
 });

@@ -5,7 +5,6 @@ import { preloadQa, QaFloating, QaInline } from '@modules/qa/web/src/island';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { enhanceBackdrop } from './backdrop';
 import { ContentControls, ToTop } from './content-controls';
 import { Announcement, type AnnouncementData, DocBreadcrumb, DocFooter, DocNotice, DocToc, DocTree, LanguageHint, MobileToc } from './doc-chrome';
 import { enhance, revealCurrent, suggestLanguage } from './enhance';
@@ -161,6 +160,5 @@ mount();
 // 页内换成问答页时（nw:page），交互岛重新接管新的页头和问答区。
 window.addEventListener('nw:page', mount);
 enhance();
-enhanceBackdrop();
 installExternalLinks();
 startNavigation();

@@ -56,7 +56,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
           </div>
         </Drawer>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-separator bg-background px-2 sm:px-5">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-background px-2 sm:px-4">
             <Button label={t('打开导航')} icon={<Bars />} isIconOnly variant="ghost" size="sm" className="md:hidden" onClick={() => setMobileOpen(true)} />
             {!claims && page && (
               <Breadcrumbs label={t('当前位置')} className="min-w-0 flex-1">
@@ -109,9 +109,9 @@ function Sidebar({ header, footer, rail, setRail, children }: { header: ReactNod
   const toggleLabel = rail ? t('展开侧栏') : t('收起侧栏');
   const toggle = <Button label={toggleLabel} icon={<LayoutSideContentLeft />} isIconOnly variant="ghost" size="sm" aria-controls="nw-admin-navigation" aria-expanded={!rail} onClick={() => setRail(!rail)} />;
   return (
-    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
+    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface-secondary md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
       style={{ width: pane.width }}>
-      <div className={cn('flex h-14 shrink-0 items-center gap-1 px-2', rail ? 'justify-center' : 'justify-between')}>
+      <div className={cn('flex h-12 shrink-0 items-center gap-1 px-2', rail ? 'justify-center' : 'justify-between')}>
         {rail ? toggle : <>{header}{toggle}</>}
       </div>
       {rail && <div className="flex justify-center pb-1">{header}</div>}
@@ -134,17 +134,16 @@ function Navigation({ items, current, iconOnly = false }: { items: Page[]; curre
     const links = items.filter((page) => (page.navigation || items.length === 1) && page.section === section);
     if (!links.length) return null;
     return (
-      <section key={section || 'home'} aria-label={section || undefined} className={cn('flex flex-col gap-px', section && 'mt-4 first:mt-0')}>
-        {section && (iconOnly ? <span aria-hidden className="mx-3 mb-1 border-t border-separator" /> : <span aria-hidden className="px-2.5 pb-1 pt-1 text-xs font-semibold text-muted">{section}</span>)}
+      <section key={section || 'home'} aria-label={section || undefined} className="flex flex-col gap-0.5 border-t border-separator py-2 first:border-0 first:pt-0">
         {links.map((page) => {
           const selected = current?.key === page.key;
           const link = (
             <a key={page.key} href={page.path} aria-current={selected ? 'page' : undefined} aria-label={iconOnly ? page.label : undefined}
               onClick={(event) => follow(event, page.path)}
-              className={cn('flex h-10 items-center gap-3 rounded-full px-3 text-[15px] transition-colors',
-                iconOnly && 'justify-center px-0',
+              className={cn('flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors',
+                iconOnly ? 'justify-center' : 'px-2.5',
                 selected
-                  ? 'bg-accent font-semibold text-accent-foreground'
+                  ? 'bg-accent-soft font-semibold text-accent-soft-foreground'
                   : 'text-foreground hover:bg-default')}>
               <page.icon aria-hidden className={cn('size-5 shrink-0', !selected && 'text-muted')} />
               {!iconOnly && <span className="truncate">{page.label}</span>}

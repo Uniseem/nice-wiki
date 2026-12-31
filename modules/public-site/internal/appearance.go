@@ -251,7 +251,7 @@ func qaAvailable(ctx context.Context, op platform.OperationContext) bool {
 	return err == nil && directory.QA.Available(ctx, op)
 }
 
-// loadSuggestions 读取今天的推荐问题，给默认首页的「拥抱 AI」卡片用（最多三条）。
+// loadSuggestions 读取今天的推荐问题，供默认首页的问答区使用（最多三条）。
 func loadSuggestions(ctx context.Context, op platform.OperationContext, locale string) []homeSuggestion {
 	directory, err := directoryFrom(ctx)
 	if err != nil {

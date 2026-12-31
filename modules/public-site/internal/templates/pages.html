@@ -1,5 +1,5 @@
 {{/* 公开站页面模板：Go 输出完整 HTML（正文、导航、目录都在首屏），无脚本的访客和搜索引擎读这一份；
-     页头、公告、文档树、面包屑、目录、上下篇、首页卡片和 AI 问答由 /_site/site.js 用 Fluent 2 React 组件接管（挂载点见各 id）。
+     页头、公告、文档树、面包屑、目录、上下篇、首页和 AI 问答由 /_site/site.js 用 Fluent 2 React 组件接管（挂载点见各 id）。
      界面文字一律经 .T 本地化。 */}}
 
 {{define "head"}}<!doctype html>
@@ -91,23 +91,26 @@
 </main>
 {{template "foot" .}}{{end}}
 
-{{/* 首页只呈现欢迎与两种阅读入口；打开页面不调用模型。脚本加载后整块换成两张 Fluent Card（home.tsx），这里是无脚本时的内容。 */}}
+{{/* 首页在脚本加载前也能查看目录、打开文档和提交问题。 */}}
 {{define "home"}}{{template "head" .}}
 <main class="nw-paths" id="nw-main"><div id="nw-home" class="w-full">
-  <h1>{{.WelcomeTitle}}</h1>
-  {{with .WelcomeSubtitle}}<p>{{.}}</p>{{else}}<p>{{.T "选一种你习惯的方式开始。"}}</p>{{end}}
-  <section aria-labelledby="nw-path-docs">
-    <h2 id="nw-path-docs">{{.T "坚守传统"}}</h2>
-    {{if .Sections}}<ul>{{range .Sections}}<li><a href="{{.Href}}">{{.Title}}</a>{{with .Text}} — {{.}}{{end}}</li>{{end}}</ul>{{else}}<p>{{.T "还没有已发布文档。"}}</p>{{end}}
-    {{if .WikiURL}}<p><a href="{{.WikiURL}}">{{.T "浏览全部文档"}}</a>{{if .DocCount}} · {{.DocCountText}}{{end}}</p>{{end}}
-  </section>
-  <section aria-labelledby="nw-path-ai">
-    <h2 id="nw-path-ai">{{.T "拥抱 AI"}}</h2>
-    {{if .AskURL}}<form action="{{.AskURL}}" method="get"><input name="q" autocomplete="off" placeholder="{{.T "问点什么，比如：怎么部署？"}}" aria-label="{{.T "提问"}}"> <button type="submit">{{.T "提问"}}</button></form>
-    {{if .Suggestions}}<ul>{{range .Suggestions}}<li><a href="{{$.AskURL}}?s={{.ID}}">{{.Question}}</a></li>{{end}}</ul>{{end}}
-    <p><a href="{{.AskURL}}">{{.T "进入 AI 问答"}}</a></p>
-    {{else}}<p>{{.T "站长还没有开启 AI 问答。"}}</p>{{end}}
-  </section>
+  <div class="nw-home-index">
+    <header>
+      <h1>{{.WelcomeTitle}}</h1>
+      {{with .WelcomeSubtitle}}<p>{{.}}</p>{{end}}
+    </header>
+    <section aria-labelledby="nw-path-docs">
+      <h2 id="nw-path-docs">{{.T "文档"}}</h2>
+      {{if .Sections}}<ul>{{range .Sections}}<li><a href="{{.Href}}"{{with .Text}} title="{{.}}"{{end}}>{{.Title}}</a></li>{{end}}</ul>{{else}}<p>{{.T "还没有已发布文档。"}}</p>{{end}}
+      {{if .WikiURL}}<a href="{{.WikiURL}}" data-home-choice="docs" title="{{.DocCountText}}">{{.T "浏览全部文档"}}</a>{{end}}
+    </section>
+    {{if .AskURL}}<section aria-labelledby="nw-path-ai">
+      <h2 id="nw-path-ai">{{.T "AI 问答"}}</h2>
+      <form action="{{.AskURL}}" method="get"><input name="q" autocomplete="off" placeholder="{{.T "问问这个站点的文档…"}}" aria-label="{{.T "提问"}}"><button type="submit">{{.T "提问"}}</button></form>
+      {{if .Suggestions}}<ul aria-label="{{.T "大家常问"}}">{{range .Suggestions}}<li><a href="{{$.AskURL}}?s={{.ID}}"{{with .Source}} title="{{.}}"{{end}}>{{.Question}}</a></li>{{end}}</ul>{{end}}
+      <a href="{{.AskURL}}" data-home-choice="agent">{{.T "进入 AI 问答"}}</a>
+    </section>{{end}}
+  </div>
 </div></main>
 {{template "foot" .}}{{end}}
 
