@@ -1,11 +1,10 @@
 /* 自建组件的共用变量与少量无法用工具类表达的规则。后台与公开站都引入；颜色一律取 palette.css 或主题包的变量。 */
 
 @layer base {
-  /* 公开站主题包里的同名变量优先。 */
+  /* 零优先级的默认值：公开站样式和主题包里的同名变量总会覆盖它们。 */
   :where(:root) {
-    --nw-radius-control: var(--radius-lg);
-    --nw-radius-card: var(--radius-xl);
-    --nw-radius-page: var(--nw-radius-card);
+    --nw-radius-control: 4px;
+    --nw-radius-card: 8px;
   }
 
   ::selection {
@@ -24,15 +23,4 @@
   max-width: calc(100vw - 1rem);
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-/* 同时控制 Card 的外框和 ::after 焦点描边。 */
-.fui-FluentProvider .fui-Card {
-  --fui-Card--border-radius: var(--nw-radius-card);
-}
-
-.fui-FluentProvider :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-SpinButton) {
-  --colorNeutralBackground1: var(--field-background);
-  --colorNeutralStrokeAccessible: var(--border);
-  --colorCompoundBrandStroke: var(--focus);
 }

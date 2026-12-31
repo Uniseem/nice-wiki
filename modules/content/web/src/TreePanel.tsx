@@ -245,6 +245,7 @@ export function TreePanel({ docs, pendingUpdateDocumentIds, treeRevision, select
           </ul>
         )}
         {draggable && <RootDrop dragging={!!dragging} active={drop?.id === null} />}
+        {draggable && rows.length > 0 && <p className="px-2 pt-3 text-xs text-muted pointer-coarse:hidden">{t('拖动文档可以调整顺序和层级。')}</p>}
       </nav>
       {canTrash && (
         <div className="border-t border-separator p-2">

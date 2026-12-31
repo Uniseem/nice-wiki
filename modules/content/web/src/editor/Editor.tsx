@@ -227,7 +227,7 @@ export function Editor({ doc, docs, documentId, editable, toolsHost, header, wid
     editable,
     extensions: [
       ...documentExtensions(), AutoPair, StableIds,
-      Placeholder.configure({ placeholder: '/ ' + t('插入块') }),
+      Placeholder.configure({ placeholder: t('输入正文，或输入 / 插入标题、列表、表格、图片…') }),
     ],
     editorProps: {
       attributes: { class: 'nw-prose', 'aria-label': t('文档正文') },

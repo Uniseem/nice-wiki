@@ -1,82 +1,66 @@
-/* 官网与 Wiki 共用的 Figtree 字体。由 Vite 打入两个前端，中文按设备选择系统字体。 */
-@import "@fontsource-variable/figtree";
-
-@theme static {
-  --font-sans: "Figtree Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", "DejaVu Sans Mono", monospace;
-  --radius-md: .375rem;
-  --radius-lg: .5rem;
-  --radius-xl: .625rem;
-  --radius-3xl: .875rem;
-}
-
-/* Fluent 组件与 Tailwind 都从这里取色。外观包可覆盖同名变量。 */
+/* 公开站与后台共用的配色，取自 Fluent 2 Web 主题（webLightTheme / webDarkTheme）的中性色、品牌色和状态色。 */
 @layer base {
   :root,
   [data-theme="light"] {
     --nw-font-body: var(--font-sans);
-    --background: #fdfcf9;
-    --foreground: #251f1d;
+    --background: #fafafa;
+    --foreground: #242424;
     --surface: #ffffff;
-    --surface-secondary: #f5f4f0;
-    --surface-tertiary: #eae9e4;
+    --surface-secondary: #f5f5f5;
+    --surface-tertiary: #ebebeb;
     --overlay: #ffffff;
-    --muted: #67655f;
-    --default: rgb(48 38 24 / 5%);
-    --default-foreground: var(--foreground);
+    --muted: #616161;
+    --default: #f0f0f0;
+    --default-foreground: #242424;
     --field-background: #ffffff;
-    --border: #d8d7d1;
-    --separator: rgb(48 38 24 / 11%);
-    --accent: #211f20;
+    --border: #d1d1d1;
+    --separator: #e0e0e0;
+    --accent: #0f6cbd;
     --accent-foreground: #ffffff;
-    --accent-soft: color-mix(in srgb, var(--accent) 8%, var(--surface));
-    --accent-soft-foreground: var(--accent);
-    --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--accent-foreground));
-    --accent-pressed: color-mix(in srgb, var(--accent) 76%, var(--accent-foreground));
-    --focus: #0067ce;
-    --danger: #c0262c;
+    --accent-soft: #ebf3fc;
+    --accent-soft-foreground: #0f6cbd;
+    --focus: #000000;
+    --danger: #c50f1f;
     --danger-foreground: #ffffff;
     --danger-soft: #fdf3f4;
-    --warning: #836700;
+    --warning: #bc4b09;
     --warning-foreground: #ffffff;
     --warning-soft: #fff9f5;
-    --success: #2f7d33;
+    --success: #107c10;
     --success-foreground: #ffffff;
     --success-soft: #f1faf1;
     --surface-shadow: none;
     --field-shadow: none;
-    --overlay-shadow: 0 0 0 1px var(--separator), 0 4px 14px rgb(0 0 0 / 8%);
+    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.12), 0 8px 16px rgb(0 0 0 / 0.14);
   }
   :is(.dark, [data-theme="dark"]) {
-    --background: #1d1d1c;
+    --background: #1f1f1f;
     --foreground: #ffffff;
-    --surface: #222221;
-    --surface-secondary: #272726;
-    --surface-tertiary: #353534;
-    --overlay: #292928;
-    --muted: #b4b4b4;
-    --default: rgb(255 255 255 / 10%);
+    --surface: #292929;
+    --surface-secondary: #2e2e2e;
+    --surface-tertiary: #3d3d3d;
+    --overlay: #292929;
+    --muted: #adadad;
+    --default: #3d3d3d;
     --default-foreground: #ffffff;
-    --field-background: #262626;
-    --border: #525252;
-    --separator: rgb(255 255 255 / 10%);
-    --accent: #ababab;
-    --accent-foreground: #000000;
-    --accent-soft: color-mix(in srgb, var(--accent) 20%, var(--surface));
-    --accent-soft-foreground: #e2e2e2;
-    --accent-hover: color-mix(in srgb, var(--accent) 75%, var(--foreground));
-    --accent-pressed: color-mix(in srgb, var(--accent) 55%, var(--foreground));
-    --focus: #88bcff;
-    --danger: #ff9890;
-    --danger-foreground: #111111;
+    --field-background: #292929;
+    --border: #666666;
+    --separator: #3d3d3d;
+    --accent: #115ea3;
+    --accent-foreground: #ffffff;
+    --accent-soft: #082338;
+    --accent-soft-foreground: #479ef5;
+    --focus: #ffffff;
+    --danger: #d13438;
+    --danger-foreground: #ffffff;
     --danger-soft: #3f1011;
-    --warning: #eec448;
+    --warning: #faa06b;
     --warning-foreground: #000000;
     --warning-soft: #4a1e04;
-    --success: #90ca90;
+    --success: #54b054;
     --success-foreground: #000000;
     --success-soft: #052505;
-    --overlay-shadow: 0 0 0 1px var(--separator), 0 4px 14px rgb(0 0 0 / 25%);
+    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.24), 0 8px 16px rgb(0 0 0 / 0.28);
   }
 }
 

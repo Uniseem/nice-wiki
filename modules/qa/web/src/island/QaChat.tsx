@@ -1,6 +1,6 @@
 import { Button, ChatComposerInput, type ChatComposerInputHandle, ChatMessage, ChatMessageBubble, HStack, Icon, Text, useStreamingText, VStack } from '@ui/kit';
-import { Avatar, Button as FluentButton } from '@fluentui/react-components';
-import { ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
+import { Avatar, Button as FluentButton, CompoundButton } from '@fluentui/react-components';
+import { ArrowSyncRegular as ArrowSync, ChatRegular as Chat, ArrowUpRegular as ArrowUp, CheckmarkRegular as Check, CopyRegular as Copy, DocumentTextRegular as FileText, AddRegular as Plus, SquareRegular as Stop, ThumbDislikeRegular as ThumbsDown, ThumbLikeRegular as ThumbsUp } from '@fluentui/react-icons';
 import { newKey } from '@ui/key';
 import { cn } from '@ui/dom';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -273,26 +273,26 @@ export function QaChat({ locale, t, autoFocus, className, documentId, pageTitle,
     <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', fullPage && 'nw-qa-page', className)} data-empty={!messages.length}>
       <div className="nw-qa-thread relative flex min-h-0 flex-1 flex-col">
         <div ref={scroller} className="nw-qa-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4" onScroll={check}>
-          {!messages.length && fullPage && (
-            <div className="nw-qa-empty">
+          {!messages.length && (
+            fullPage ? <div className="nw-qa-empty">
               <Avatar className="nw-qa-empty-avatar" size={56} color="brand" icon={<Chat />} aria-hidden />
               <h1>{t('有什么想问的？')}</h1>
-              {welcome?.description && <p className="nw-qa-intro">{welcome.description}</p>}
+              {welcome?.description ? <p className="nw-qa-intro">{welcome.description}</p> : <p className="nw-qa-intro">{t('回答只依据本站已发布的文档，并附上引用。')}</p>}
               {welcome?.suggestions?.length ? <section className="nw-qa-suggest" aria-labelledby="nw-qa-suggest-title">
-                <h2 id="nw-qa-suggest-title">{t('大家常问')}</h2>
+                <header><h2 id="nw-qa-suggest-title">{t('大家常问')}</h2><span><ArrowSync width={16} height={16} aria-hidden />{t('每天 03:00 由 AI 根据文档更新')}</span></header>
                 <div className="nw-qa-suggest-grid">
                   {welcome.suggestions.slice(0, 6).map((item) => (
-                    <FluentButton key={item.suggestionId} appearance="subtle" title={item.sourceTitle || undefined}
-                      className="nw-qa-suggest-item" onClick={() => { void replay(item); }}>{item.question}</FluentButton>
+                    <CompoundButton key={item.suggestionId} appearance="outline" size="large" secondaryContent={item.sourceTitle ? `${t('来自')} · ${item.sourceTitle}` : undefined}
+                      className="nw-qa-suggest-item" onClick={() => { void replay(item); }}>{item.question}</CompoundButton>
                   ))}
                 </div>
               </section> : <div className="nw-qa-starters">
-                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <FluentButton key={text} appearance="subtle" icon={<ArrowUp />} iconPosition="after" onClick={() => { void ask(t(text)); }}>{t(text)}</FluentButton>)}
+                {['这个站点有哪些内容？', '我应该从哪里开始？'].map(text => <FluentButton key={text} appearance="outline" icon={<ArrowUp />} iconPosition="after" onClick={() => { void ask(t(text)); }}>{t(text)}</FluentButton>)}
               </div>}
               {!welcome?.suggestions?.length && !!welcome?.topics.length && <nav className="nw-qa-topics" aria-label={t('文档')}>
                 {welcome.topics.map(topic => <FluentButton key={topic.href} as="a" href={topic.href} appearance="subtle" icon={<FileText />} className="nw-qa-topic">{topic.title}</FluentButton>)}
               </nav>}
-            </div>
+            </div> : <div className="flex h-full items-center justify-center py-10 text-center"><p className="max-w-64 text-[15px] text-muted">{t('问问这个站点的文档…')}</p></div>
           )}
           <ol ref={list} className="nw-qa-content mx-auto flex w-full flex-col gap-8">
             {rounds.map((round, index) => (

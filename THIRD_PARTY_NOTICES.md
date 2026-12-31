@@ -14,7 +14,6 @@
   - tailwindcss、@tailwindcss/vite 4.3.3（MIT，Copyright Tailwind Labs, Inc.）与 tw-animate-css 1.4.0（MIT）：样式构建。
   - @fluentui/react-components 9.75.3（MIT，Copyright (c) Microsoft Corporation）：Fluent 2 设计体系的界面组件与主题，只作依赖打包，来源 https://github.com/microsoft/fluentui ，见 [MIT 许可](docs/licenses/Fluent-UI-React-MIT.txt)。
   - @fluentui/react-icons 2.0.348（MIT，Copyright (c) Microsoft Corporation）：Fluent System Icons 界面图标，只作依赖打包，来源 https://github.com/microsoft/fluentui-system-icons 。
-  - Figtree（@fontsource-variable/figtree 6.0.1，SIL OFL 1.1，Copyright 2022 The Figtree Project Authors），来源 https://github.com/erikdkennedy/figtree 。后台和公开站随包提供原始 WOFF2 可变字体，许可随单文件版内嵌，可用 `nice-wiki --licenses` 查看。
   - GitHub 标志：Fluent 图标不含品牌标志，公开菜单与后台菜单编辑沿用 Gravity UI Icons 2.22.0 的 LogoGithub 路径（MIT，Copyright (c) 2022 YANDEX LLC，见 [MIT 许可](docs/licenses/Gravity-Icons-MIT.txt)），不再依赖该图标包。
   - Tiptap 3.32.0（MIT，Copyright Tiptap GmbH）：@tiptap/core、react、starter-kit、extensions、extension-link、extension-table、extension-task-list、extension-task-item、extension-highlight、pm；文档编辑器。
   - react-markdown 10.1.0（MIT，Copyright (c) Espen Hovlandsdal）与 remark-gfm 4.0.1（MIT，Copyright (c) Titus Wormer）：公开页 AI 问答回答的 Markdown 渲染（含表格），不渲染 HTML，来源 https://github.com/remarkjs/react-markdown 、https://github.com/remarkjs/remark-gfm 。

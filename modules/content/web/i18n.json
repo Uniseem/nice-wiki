@@ -2127,6 +2127,22 @@
     "id": "Seret untuk memindahkan, klik untuk memilih blok",
     "ar": "اسحب للنقل، وانقر لتحديد الكتلة"
   },
+  "拖动文档可以调整顺序和层级。": {
+    "zh-Hant": "拖曳文件可以調整順序和層級。",
+    "en": "Drag documents to reorder or nest them.",
+    "ja": "ドラッグで順序と階層を変更できます。",
+    "ko": "문서를 끌어서 순서와 계층을 바꿀 수 있습니다.",
+    "fr": "Faites glisser les documents pour les réordonner ou les imbriquer.",
+    "de": "Dokumente per Ziehen umsortieren oder verschachteln.",
+    "es": "Arrastra los documentos para reordenarlos o anidarlos.",
+    "pt": "Arraste os documentos para reordenar ou aninhar.",
+    "ru": "Перетаскивайте документы, чтобы менять порядок и вложенность.",
+    "it": "Trascina i documenti per riordinarli o annidarli.",
+    "vi": "Kéo tài liệu để sắp xếp lại hoặc lồng vào nhau.",
+    "th": "ลากเอกสารเพื่อจัดลำดับหรือจัดระดับชั้น",
+    "id": "Seret dokumen untuk mengubah urutan atau tingkatannya.",
+    "ar": "اسحب المستندات لإعادة ترتيبها أو تضمينها."
+  },
   "指向站内另一篇文档": {
     "zh-Hant": "指向站內另一篇文件",
     "en": "Point to another document on this site",
@@ -3311,6 +3327,22 @@
     "id": "Isi akan kembali ke versi yang terbit pada {0} dan tayang sebagai terbitan baru. Draf saat ini akan ditimpa.",
     "ar": "سيعود المحتوى إلى ما نُشر في {0} ويُنشر كإصدار جديد، وستُستبدل المسودة الحالية."
   },
+  "正文里的标题会显示在这里。": {
+    "zh-Hant": "正文裡的標題會顯示在這裡。",
+    "en": "Headings in the document appear here.",
+    "ja": "本文の見出しがここに表示されます。",
+    "ko": "본문의 제목이 여기에 표시됩니다.",
+    "fr": "Les titres du document apparaissent ici.",
+    "de": "Überschriften im Text erscheinen hier.",
+    "es": "Aquí aparecerán los encabezados del documento.",
+    "pt": "Os títulos do documento aparecem aqui.",
+    "ru": "Здесь появятся заголовки документа.",
+    "it": "Qui compaiono i titoli del documento.",
+    "vi": "Các tiêu đề trong nội dung sẽ hiện ở đây.",
+    "th": "หัวข้อในเนื้อหาจะแสดงที่นี่",
+    "id": "Judul bagian dalam dokumen akan muncul di sini.",
+    "ar": "تظهر عناوين المستند هنا."
+  },
   "正文顶部有处理办法。": {
     "zh-Hant": "正文頂部有處理辦法。",
     "en": "See the top of the document for what to do.",
@@ -4063,6 +4095,22 @@
     "id": "Peringatan",
     "ar": "تحذير"
   },
+  "访客现在可以看到最新内容。": {
+    "zh-Hant": "訪客現在可以看到最新內容。",
+    "en": "Visitors can now see the latest content.",
+    "ja": "訪問者は最新の内容を見られるようになりました。",
+    "ko": "이제 방문자가 최신 내용을 볼 수 있습니다.",
+    "fr": "Les visiteurs voient désormais le contenu le plus récent.",
+    "de": "Besucher sehen jetzt den neuesten Inhalt.",
+    "es": "Los visitantes ya ven el contenido más reciente.",
+    "pt": "Os visitantes já veem o conteúdo mais recente.",
+    "ru": "Посетители теперь видят актуальное содержимое.",
+    "it": "Ora i visitatori vedono il contenuto più recente.",
+    "vi": "Khách hiện đã xem được nội dung mới nhất.",
+    "th": "ผู้เยี่ยมชมเห็นเนื้อหาล่าสุดแล้ว",
+    "id": "Pengunjung kini dapat melihat konten terbaru.",
+    "ar": "يمكن للزوار الآن رؤية أحدث محتوى."
+  },
   "访客看不到这个预览，发布后才会公开。": {
     "zh-Hant": "訪客看不到這個預覽，發布後才會公開。",
     "en": "Visitors can’t see this preview; it goes public only when published.",
@@ -4126,6 +4174,22 @@
     "th": "จัดลำดับใหม่ไม่สำเร็จ",
     "id": "Gagal mengubah urutan",
     "ar": "تعذّر تغيير الترتيب"
+  },
+  "输入正文，或输入 / 插入标题、列表、表格、图片…": {
+    "zh-Hant": "輸入內文，或輸入 / 插入標題、清單、表格、圖片…",
+    "en": "Type text, or type / to insert headings, lists, tables, images…",
+    "ja": "本文を入力するか、/ を入力して見出し・リスト・表・画像などを挿入…",
+    "ko": "본문을 입력하거나 /를 입력해 제목, 목록, 표, 이미지 등을 삽입…",
+    "fr": "Saisissez du texte, ou tapez / pour insérer titres, listes, tableaux, images…",
+    "de": "Text eingeben oder / tippen, um Überschriften, Listen, Tabellen, Bilder … einzufügen",
+    "es": "Escribe texto o escribe / para insertar títulos, listas, tablas, imágenes…",
+    "pt": "Digite o texto ou / para inserir títulos, listas, tabelas, imagens…",
+    "ru": "Введите текст или / для вставки заголовков, списков, таблиц, изображений…",
+    "it": "Scrivi il testo oppure / per inserire titoli, elenchi, tabelle, immagini…",
+    "vi": "Nhập nội dung, hoặc gõ / để chèn tiêu đề, danh sách, bảng, hình ảnh…",
+    "th": "พิมพ์เนื้อหา หรือพิมพ์ / เพื่อแทรกหัวข้อ รายการ ตาราง รูปภาพ…",
+    "id": "Ketik teks, atau ketik / untuk menyisipkan judul, daftar, tabel, gambar…",
+    "ar": "اكتب النص أو اكتب / لإدراج العناوين والقوائم والجداول والصور…"
   },
   "返回文档": {
     "zh-Hant": "返回文件",
@@ -4462,6 +4526,22 @@
     "th": "พาธของหน้า",
     "id": "Jalur halaman",
     "ar": "مسار الصفحة"
+  },
+  "页面路径 /{0}，发布后生效": {
+    "zh-Hant": "頁面路徑 /{0}，發布後生效",
+    "en": "Page path /{0}, takes effect when published",
+    "ja": "ページパス /{0}（公開後に有効）",
+    "ko": "페이지 경로 /{0}, 게시 후 적용",
+    "fr": "Chemin de page /{0}, actif après publication",
+    "de": "Seitenpfad /{0}, gilt nach dem Veröffentlichen",
+    "es": "Ruta de página /{0}; se aplica al publicar",
+    "pt": "Caminho da página /{0}, vale após publicar",
+    "ru": "Путь страницы /{0}, начнёт работать после публикации",
+    "it": "Percorso pagina /{0}, attivo dopo la pubblicazione",
+    "vi": "Đường dẫn trang /{0}, có hiệu lực sau khi xuất bản",
+    "th": "พาธหน้า /{0} มีผลหลังเผยแพร่",
+    "id": "Jalur halaman /{0}, berlaku setelah terbit",
+    "ar": "مسار الصفحة /{0}، يسري بعد النشر"
   },
   "顶层（不放在任何文档下）": {
     "zh-Hant": "頂層（不放在任何文件下）",
@@ -5727,6 +5807,22 @@
     "id": "Belum ada model yang terhubung, jadi ringkasan pencarian tidak dibuat. Anda bisa mengisinya di “Pengaturan halaman”.",
     "ar": "لا يوجد نموذج متصل، لذلك لم يُنشأ ملخص للبحث. يمكنك كتابته في «إعدادات الصفحة»."
   },
+  "未接入模型：首次发布时页面路径用随机短名，可在“页面设置”里修改": {
+    "zh-Hant": "未接入模型：首次發佈時頁面路徑使用隨機短名，可在「頁面設定」裡修改",
+    "en": "No model connected: the first publish uses a random short page path. You can change it in “Page settings”.",
+    "ja": "モデル未接続：初回公開時のページパスはランダムな短い名前になります。「ページ設定」で変更できます。",
+    "ko": "모델 미연결: 처음 게시할 때 페이지 경로는 임의의 짧은 이름이 됩니다. ‘페이지 설정’에서 바꿀 수 있습니다.",
+    "fr": "Aucun modèle connecté : la première publication utilise un chemin court aléatoire, modifiable dans « Paramètres de page ».",
+    "de": "Kein Modell verbunden: Beim ersten Veröffentlichen erhält die Seite einen zufälligen Kurzpfad. Änderbar unter „Seiteneinstellungen“.",
+    "es": "Sin modelo conectado: la primera publicación usa una ruta corta aleatoria. Puedes cambiarla en «Ajustes de página».",
+    "pt": "Sem modelo conectado: a primeira publicação usa um caminho curto aleatório. Você pode alterá-lo em “Configurações da página”.",
+    "ru": "Модель не подключена: при первой публикации путь страницы будет случайным коротким именем. Его можно изменить в «Настройках страницы».",
+    "it": "Nessun modello collegato: alla prima pubblicazione il percorso della pagina è un nome breve casuale. Puoi cambiarlo in «Impostazioni pagina».",
+    "vi": "Chưa kết nối mô hình: lần xuất bản đầu, đường dẫn trang là một tên ngắn ngẫu nhiên. Có thể đổi trong “Cài đặt trang”.",
+    "th": "ยังไม่ได้เชื่อมต่อโมเดล: เผยแพร่ครั้งแรกจะใช้ชื่อพาธแบบสุ่มสั้น ๆ แก้ได้ใน “ตั้งค่าหน้า”",
+    "id": "Belum ada model: saat pertama diterbitkan, jalur halaman memakai nama pendek acak. Bisa diubah di “Pengaturan halaman”.",
+    "ar": "لا يوجد نموذج متصل: عند النشر الأول يكون مسار الصفحة اسمًا قصيرًا عشوائيًا، ويمكنك تغييره في «إعدادات الصفحة»."
+  },
   "没有匹配的文档，换个关键词试试。": {
     "zh-Hant": "沒有符合的文件，換個關鍵字試試。",
     "en": "No matching documents. Try another keyword.",
@@ -5774,6 +5870,22 @@
     "th": "ครั้งนี้สร้างคำอธิบายสำหรับการค้นหาไม่สำเร็จ จะลองอีกครั้งเมื่อเผยแพร่ครั้งถัดไป หรือกรอกเองใน “ตั้งค่าหน้า”",
     "id": "Ringkasan pencarian gagal dibuat kali ini. Akan dicoba lagi saat terbit berikutnya, atau isi sendiri di “Pengaturan halaman”.",
     "ar": "تعذّر إنشاء ملخص البحث هذه المرة. ستتم إعادة المحاولة عند النشر التالي، أو اكتبه في «إعدادات الصفحة»."
+  },
+  "首次发布时自动生成页面路径，可在“页面设置”里修改": {
+    "zh-Hant": "首次發佈時自動生成頁面路徑，可在「頁面設定」裡修改",
+    "en": "The page path is generated on first publish. You can change it in “Page settings”.",
+    "ja": "ページのパスは初回公開時に自動生成されます。「ページ設定」で変更できます。",
+    "ko": "페이지 경로는 처음 게시할 때 자동으로 만들어집니다. ‘페이지 설정’에서 바꿀 수 있습니다.",
+    "fr": "Le chemin de la page est généré à la première publication, modifiable dans « Paramètres de page ».",
+    "de": "Der Seitenpfad wird beim ersten Veröffentlichen erzeugt und ist unter „Seiteneinstellungen“ änderbar.",
+    "es": "La ruta de la página se genera en la primera publicación. Puedes cambiarla en «Ajustes de página».",
+    "pt": "O caminho da página é gerado na primeira publicação. Você pode alterá-lo em “Configurações da página”.",
+    "ru": "Путь страницы создаётся при первой публикации. Его можно изменить в «Настройках страницы».",
+    "it": "Il percorso della pagina viene generato alla prima pubblicazione. Puoi cambiarlo in «Impostazioni pagina».",
+    "vi": "Đường dẫn trang được tạo khi xuất bản lần đầu. Có thể đổi trong “Cài đặt trang”.",
+    "th": "พาธของหน้าจะสร้างให้อัตโนมัติเมื่อเผยแพร่ครั้งแรก แก้ได้ใน “ตั้งค่าหน้า”",
+    "id": "Jalur halaman dibuat otomatis saat pertama diterbitkan. Bisa diubah di “Pengaturan halaman”.",
+    "ar": "يُنشأ مسار الصفحة تلقائيًا عند النشر الأول، ويمكنك تغييره في «إعدادات الصفحة»."
   },
   "媒体工具栏": {
     "zh-Hant": "媒體工具列",

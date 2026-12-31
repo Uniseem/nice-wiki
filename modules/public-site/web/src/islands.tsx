@@ -3,7 +3,7 @@ import {
   Text, Tooltip, makeStyles, tokens,
 } from '@fluentui/react-components';
 import {
-  ChatRegular as Chat, CodeRegular as Code, DesktopRegular as Display, LinkRegular, LocalLanguageRegular as Globe, NavigationRegular as Hamburger, OpenRegular as External,
+  ChatRegular as Chat, CodeRegular as Code, DesktopRegular as Display, LocalLanguageRegular as Globe, NavigationRegular as Hamburger, OpenRegular as External,
   SearchRegular as Magnifier, WeatherMoonRegular as Moon, WeatherSunnyRegular as Sun,
 } from '@fluentui/react-icons';
 import { useMediaQuery } from '@ui/dom';
@@ -22,14 +22,10 @@ export type Config = {
 export type Translate = (key: string) => string;
 
 const useStyles = makeStyles({
-  bar: {
-    display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0,
-    '@media (max-width: 480px)': { gap: tokens.spacingHorizontalXXS },
-  },
+  bar: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
   search: {
-    width: 'clamp(11rem, 20vw, 16rem)', minHeight: '38px', justifyContent: 'flex-start', gap: tokens.spacingHorizontalS,
-    color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightRegular, backgroundColor: tokens.colorNeutralBackground1,
-    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover, color: tokens.colorNeutralForeground2 },
+    width: '260px', justifyContent: 'flex-start', gap: tokens.spacingHorizontalS, color: tokens.colorNeutralForeground3, fontWeight: tokens.fontWeightRegular,
+    backgroundColor: tokens.colorNeutralBackground3, ':hover': { backgroundColor: tokens.colorNeutralBackground3Hover, color: tokens.colorNeutralForeground2 },
   },
   searchKey: {
     marginInlineStart: 'auto', paddingInline: tokens.spacingHorizontalXS, borderRadius: tokens.borderRadiusSmall, fontSize: tokens.fontSizeBase100,
@@ -58,7 +54,7 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const isHome = config.kind === 'home';
   const links = config.site?.links ?? [];
-  const compactSearch = isHome || !largeScreen;
+  const compactSearch = isHome || !wide;
   const search = compactSearch
     ? <Tooltip content={t('搜索')} relationship="label"><Button appearance="subtle" icon={<Magnifier />} onClick={onSearch} onFocus={onSearchIntent} onMouseEnter={onSearchIntent} /></Tooltip>
     : (
@@ -72,14 +68,14 @@ export function HeaderActions({ config, t, onAsk, onAskIntent, onSearch, onSearc
       {config.aiEnabled && !isHome && config.kind !== 'ask' && wide && (
         <Button appearance="subtle" icon={<Chat />} onClick={onAsk} onFocus={onAskIntent} onMouseEnter={onAskIntent}>{t('AI 问答')}</Button>
       )}
-      {largeScreen ? links.map((link) => (
+      {wide ? links.map((link) => (
         link.icon === 'github'
           ? <Tooltip key={link.url} content={link.text} relationship="label"><Button as="a" href={link.url} appearance="subtle" icon={<Code />} {...(opensNewTab(link) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} /></Tooltip>
           : <Button key={link.url} as="a" href={link.url} appearance="subtle" icon={link.icon === 'external' ? <External /> : undefined} iconPosition="after"
               {...(opensNewTab(link) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.text}</Button>
       )) : links.length > 0 && (
         <Menu positioning={{ align: 'end' }}>
-          <MenuTrigger disableButtonEnhancement><Button appearance="subtle" icon={<LinkRegular />} aria-label={t('链接')} /></MenuTrigger>
+          <MenuTrigger disableButtonEnhancement><MenuButton appearance="subtle">{t('链接')}</MenuButton></MenuTrigger>
           <MenuPopover>
             <MenuList>
               {links.map((link) => <MenuItemLink key={link.url} href={link.url} {...(opensNewTab(link) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.text}</MenuItemLink>)}

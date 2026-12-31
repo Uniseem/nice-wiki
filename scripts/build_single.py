@@ -26,7 +26,6 @@ def build(output, target, cache):
         env = {**os.environ, "NW_WEB_OUT": str(stage / "web")}
         subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=ROOT, env=env, check=True)
         subprocess.run(["pnpm", "build"], cwd=ROOT, env=env, check=True)
-        shutil.copyfile(ROOT / "node_modules/@fontsource-variable/figtree/LICENSE", runtime / "licenses/Figtree-OFL.txt")
         for name in ("dnd-kit-MIT.txt", "Gravity-Icons-MIT.txt", "ArcMD-MIT.txt", "Opensource-UI-MIT.txt", "MCP-Go-SDK.txt", "pi-go-MIT.txt"):
             shutil.copyfile(ROOT / "docs" / "licenses" / name, runtime / "licenses" / name)
         shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")

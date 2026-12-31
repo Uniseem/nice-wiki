@@ -21,16 +21,16 @@ export type DocConfig = {
 };
 
 const useStyles = makeStyles({
-  // 文档树的长标题换行，保留展开箭头与首行文字的对齐。
-  treeItem: { height: 'auto', minHeight: '38px', paddingBlock: '8px', alignItems: 'flex-start', borderRadius: tokens.borderRadiusLarge },
+  // 文档树：14px，长标题换行显示而不是截断，行与行之间留出点击空间。
+  treeItem: { height: 'auto', minHeight: '32px', paddingBlock: '5px', alignItems: 'flex-start', borderRadius: tokens.borderRadiusMedium },
   treeMain: { whiteSpace: 'normal', minWidth: 0 },
-  treeLink: { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300 },
-  treeCurrent: { color: tokens.colorNeutralForeground1, fontWeight: tokens.fontWeightSemibold, ':hover': { color: tokens.colorNeutralForeground1 } },
+  treeLink: { display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere', color: tokens.colorNeutralForeground2, fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300 },
+  treeCurrent: { color: tokens.colorBrandForeground1, fontWeight: tokens.fontWeightSemibold, ':hover': { color: tokens.colorBrandForeground1 } },
   treeItemCurrent: { backgroundColor: tokens.colorBrandBackground2, ':hover': { backgroundColor: tokens.colorBrandBackground2Hover } },
   crumbs: { marginBottom: tokens.spacingVerticalM },
   adjacent: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalL, marginTop: tokens.spacingVerticalXXXL },
   adjacentLink: { display: 'block', color: 'inherit', textDecorationLine: 'none', borderRadius: tokens.borderRadiusMedium },
-  adjacentCard: { height: '100%', overflowWrap: 'anywhere', ':hover': { backgroundColor: tokens.colorSubtleBackgroundHover } },
+  adjacentCard: { height: '100%' },
   next: { textAlign: 'end' },
   nextHeader: { justifyItems: 'end' },
   tools: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tokens.spacingHorizontalXS, marginTop: tokens.spacingVerticalL, marginInlineStart: `calc(-1 * ${tokens.spacingHorizontalS})` },
@@ -41,7 +41,7 @@ const useStyles = makeStyles({
     display: 'block', paddingBlock: '5px', paddingInline: '12px', fontSize: tokens.fontSizeBase300, lineHeight: tokens.lineHeightBase300, overflowWrap: 'anywhere',
     borderInlineStartWidth: tokens.strokeWidthThick, borderInlineStartStyle: 'solid', borderInlineStartColor: tokens.colorNeutralStroke2,
   },
-  tocActive: { borderInlineStartColor: tokens.colorBrandStroke1, fontWeight: tokens.fontWeightSemibold },
+  tocActive: { borderInlineStartColor: tokens.colorBrandStroke1 },
   tocLevel3: { paddingInlineStart: '24px' },
   tocLevel4: { paddingInlineStart: '36px' },
   tocNav: { position: 'relative' },

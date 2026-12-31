@@ -327,7 +327,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       const firstPublish = read.metadata.state !== 'published';
       const warnings = (result.warnings ?? []).flatMap((warning) => warning !== 'publication.seo_missing' ? [warning] : models === 'missing' && !firstPublish ? [] : [seoMissing]);
       if (warnings.length) notify.warning(t('已发布'), warnings.join(t('；')));
-      else notify.success(t('已发布'));
+      else notify.success(t('已发布'), t('访客现在可以看到最新内容。'));
       ok = true;
     });
     return ok;
@@ -466,7 +466,7 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
       <textarea
         ref={titleRef}
         aria-label={t('文档标题')}
-        className="block w-full resize-none overflow-hidden bg-transparent text-[2rem] font-semibold leading-tight tracking-tight text-foreground outline-none placeholder:text-muted/50 disabled:cursor-default"
+        className="block w-full resize-none overflow-hidden bg-transparent text-[2rem] font-bold leading-tight tracking-tight text-foreground outline-none placeholder:text-muted/50 disabled:cursor-default"
         disabled={!writable}
         maxLength={200}
         placeholder={t('无标题')}
@@ -484,12 +484,11 @@ export function DocumentEditor({ documentId, docs, treeRevision, fresh, leading,
         }}
       />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-        {link && (
-          <a className="inline-flex min-w-0 items-center gap-1 hover:text-accent" href={link} rel="noopener" target="_blank" title={link}>
-            {t('查看公开页')}<ArrowUpRightFromSquare className="size-3 shrink-0" />
+        {link ? (
+          <a className="inline-flex min-w-0 items-center gap-1 hover:text-accent" href={link} rel="noopener" target="_blank" title={t('查看公开页')}>
+            <span className="truncate font-mono">{link}</span><ArrowUpRightFromSquare className="size-3 shrink-0" />
           </a>
-        )}
-        {!link && meta.pathSegment && <span className="truncate font-mono">{resolvedPath ?? meta.pathSegment}</span>}
+        ) : <span>{meta.pathSegment ? t('页面路径 /{0}，发布后生效', (resolvedPath ?? meta.pathSegment).replace(/^\//, '')) : models === 'missing' ? t('未接入模型：首次发布时页面路径用随机短名，可在“页面设置”里修改') : t('首次发布时自动生成页面路径，可在“页面设置”里修改')}</span>}
         {meta.lastPublishedAt && <span title={fmtDateTime(meta.lastPublishedAt)}>{t('最后发布于 {0}', fmtRelative(meta.lastPublishedAt))}</span>}
         <WordCount editor={editor} />
         {/* 标题属于元数据，不走草稿：已发布文档改标题后公开页立即更新。 */}

@@ -125,7 +125,7 @@ export default function ContentPage() {
 
   return (
     <div className="flex min-h-0 flex-1">
-      <aside className="relative hidden min-h-0 shrink-0 flex-col border-e border-separator bg-background md:flex" style={{ width: treePane.width }}>
+      <aside className="relative hidden min-h-0 shrink-0 flex-col bg-surface md:flex" style={{ width: treePane.width }}>
         <VStack id="document-tree-pane" className="min-h-0 flex-1 overflow-hidden" hidden={treePane.width === 0}>
           {panel}
         </VStack>

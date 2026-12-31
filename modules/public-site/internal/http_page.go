@@ -108,7 +108,7 @@ type homePage struct {
 	WelcomeSubtitle       string
 	WelcomeOutline        string
 	WelcomeStyle          template.CSS
-	// 默认首页列出顶层文档，启用问答后同时显示推荐问题。
+	// 默认首页两块入口：「坚守传统」列出顶层文档，「拥抱 AI」列出今天的推荐问题。
 	Sections     []homeSection
 	DocCount     int
 	DocCountText string
@@ -121,7 +121,7 @@ type homeSection struct{ Title, Text, Href string }
 type homeSuggestion struct{ ID, Question, Source string }
 
 // homeIsDocument 首页是否直接跳到第一篇文档：只有站长明确选了文档入口时才跳；
-// 默认首页按问答开关选择是否展示提问入口。
+// 默认首页总是「坚守传统 / 拥抱 AI」两块，没开问答时 AI 那块提示未开启。
 // 跳转时文档页不再显示指回首页的链接，免得点了又回到同一篇。
 func homeIsDocument(meta siteMeta, _ bool) bool {
 	return meta.Home.PageMode == "document"

@@ -1,4 +1,4 @@
-import { Button as FluentButton, Tooltip as FluentTooltip, makeStyles, mergeClasses } from '@fluentui/react-components';
+import { Button as FluentButton, Tooltip as FluentTooltip, makeStyles, mergeClasses, tokens } from '@fluentui/react-components';
 import { cloneElement, isValidElement, type AriaAttributes, type FocusEventHandler, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { IconSlot, type IconSource } from './icon';
 import { Spinner } from './display';
@@ -6,17 +6,15 @@ import { Spinner } from './display';
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'outline' | 'destructive';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
-// 危险操作沿用主按钮的布局，使用状态色背景和文字。
+// 我们的按钮档位对应 Fluent 2 的外观：主按钮 primary、次按钮 secondary（默认）、幽灵 subtle、描边 outline、危险操作用红底主按钮。
 const appearance = { primary: 'primary', secondary: 'secondary', ghost: 'subtle', outline: 'outline', destructive: 'primary' } as const;
 const fluentSize = { sm: 'small', md: 'medium', lg: 'large' } as const;
 
 const useStyles = makeStyles({
   danger: {
-    ':not(:disabled)': {
-      backgroundColor: 'var(--danger-soft)', color: 'var(--danger)',
-      ':hover': { backgroundColor: 'color-mix(in srgb, var(--danger) 8%, var(--danger-soft))', color: 'var(--danger)' },
-      ':active': { backgroundColor: 'color-mix(in srgb, var(--danger) 12%, var(--danger-soft))' },
-    },
+    backgroundColor: tokens.colorStatusDangerBackground3,
+    ':hover': { backgroundColor: tokens.colorStatusDangerBackground3Hover },
+    ':hover:active': { backgroundColor: tokens.colorStatusDangerBackground3Pressed },
   },
   noWrap: { whiteSpace: 'nowrap', minWidth: 'auto' },
 });

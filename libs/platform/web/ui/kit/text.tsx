@@ -26,10 +26,10 @@ export function Text({ as: Tag = 'span', type = 'body', color, weight, maxLines,
 }
 
 const headingSizes: Record<number, string> = {
-  1: 'text-[28px] leading-10 font-semibold tracking-tight',
-  2: 'text-[23px] leading-8 font-semibold tracking-tight',
-  3: 'text-[19px] leading-7 font-bold',
-  4: 'text-base font-bold',
+  1: 'text-[28px] leading-9 font-semibold',
+  2: 'text-xl leading-7 font-semibold',
+  3: 'text-base leading-[22px] font-semibold',
+  4: 'text-sm font-semibold',
   5: 'text-[13px] font-semibold',
   6: 'text-xs font-semibold text-muted',
 };

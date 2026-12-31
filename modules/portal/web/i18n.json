@@ -351,6 +351,22 @@
     "id": "Bahasa penulisan",
     "ar": "لغة الكتابة"
   },
+  "写好后点“发布”，访客就能在站点上看到。": {
+    "zh-Hant": "寫好後點「發佈」，訪客就能在網站上看到。",
+    "en": "When it’s ready, click “Publish” and visitors can see it on the site.",
+    "ja": "書き終えたら「公開」をクリックすると、訪問者がサイトで見られるようになります。",
+    "ko": "다 쓴 뒤 ‘게시’를 누르면 방문자가 사이트에서 볼 수 있습니다.",
+    "fr": "Une fois prêt, cliquez sur « Publier » et les visiteurs le verront sur le site.",
+    "de": "Wenn es fertig ist, klicken Sie auf „Veröffentlichen“, dann sehen Besucher es auf der Website.",
+    "es": "Cuando esté listo, haz clic en «Publicar» y los visitantes podrán verlo en el sitio.",
+    "pt": "Quando estiver pronto, clique em “Publicar” e os visitantes poderão vê-lo no site.",
+    "ru": "Когда всё готово, нажмите «Опубликовать» — и посетители увидят документ на сайте.",
+    "it": "Quando è pronto, fai clic su «Pubblica» e i visitatori potranno vederlo sul sito.",
+    "vi": "Viết xong, nhấn “Xuất bản” là khách truy cập có thể xem trên trang.",
+    "th": "เขียนเสร็จแล้วกด “เผยแพร่” ผู้เยี่ยมชมก็จะเห็นบนเว็บไซต์",
+    "id": "Setelah selesai, klik “Terbitkan” dan pengunjung bisa melihatnya di situs.",
+    "ar": "عندما يجهز، انقر «نشر» ليتمكن الزوار من رؤيته على الموقع."
+  },
   "创建并继续": {
     "zh-Hant": "建立並繼續",
     "en": "Create and continue",
@@ -735,6 +751,22 @@
     "id": "Disalin",
     "ar": "تم النسخ"
   },
+  "已开启，接入模型后访客才看得到。": {
+    "zh-Hant": "已開啟，接入模型後訪客才看得到。",
+    "en": "Turned on — visitors will see it once a model is connected.",
+    "ja": "オンになっています。モデルを接続すると訪問者に表示されます。",
+    "ko": "켜져 있습니다. 모델을 연결하면 방문자에게 보입니다.",
+    "fr": "Activé : les visiteurs le verront une fois un modèle connecté.",
+    "de": "Eingeschaltet – Besucher sehen es, sobald ein Modell verbunden ist.",
+    "es": "Activado: los visitantes lo verán cuando conectes un modelo.",
+    "pt": "Ligado: os visitantes vão vê-lo quando um modelo for conectado.",
+    "ru": "Включено — посетители увидят это после подключения модели.",
+    "it": "Attivo: i visitatori lo vedranno quando colleghi un modello.",
+    "vi": "Đã bật, khách sẽ thấy sau khi kết nối mô hình.",
+    "th": "เปิดแล้ว ผู้เยี่ยมชมจะเห็นเมื่อเชื่อมต่อโมเดล",
+    "id": "Sudah aktif; pengunjung akan melihatnya setelah model terhubung.",
+    "ar": "مفعّل، وسيظهر للزوار بعد ربط نموذج."
+  },
   "已让该设备退出": {
     "zh-Hant": "已將該裝置登出",
     "en": "Device signed out",
@@ -766,6 +798,22 @@
     "th": "เปิดใช้ถามตอบ AI",
     "id": "Aktifkan tanya jawab AI",
     "ar": "تفعيل أسئلة الذكاء الاصطناعي"
+  },
+  "开启后，访客可以在文档页向 AI 提问，回答附带出处。": {
+    "zh-Hant": "開啟後，訪客可以在文件頁向 AI 提問，回答附帶出處。",
+    "en": "Visitors can then ask AI questions on document pages, with sources in each answer.",
+    "ja": "オンにすると、訪問者がドキュメントページで AI に質問でき、回答には出典が付きます。",
+    "ko": "켜면 방문자가 문서 페이지에서 AI에게 질문할 수 있고 답변에 출처가 붙습니다.",
+    "fr": "Les visiteurs peuvent alors poser des questions à l’IA depuis les pages, avec les sources dans chaque réponse.",
+    "de": "Besucher können dann auf Dokumentseiten der KI Fragen stellen; jede Antwort nennt ihre Quellen.",
+    "es": "Así los visitantes pueden preguntar a la IA en las páginas de documentos, con las fuentes en cada respuesta.",
+    "pt": "Assim os visitantes podem perguntar à IA nas páginas de documentos, com as fontes em cada resposta.",
+    "ru": "Посетители смогут задавать ИИ вопросы на страницах документов, а в ответах будут указаны источники.",
+    "it": "I visitatori potranno fare domande all’IA nelle pagine dei documenti, con le fonti in ogni risposta.",
+    "vi": "Khi bật, khách có thể hỏi AI ngay trên trang tài liệu, câu trả lời kèm nguồn.",
+    "th": "เมื่อเปิดแล้ว ผู้เยี่ยมชมถาม AI ได้ในหน้าเอกสาร และคำตอบจะมีแหล่งอ้างอิง",
+    "id": "Setelah aktif, pengunjung bisa bertanya ke AI di halaman dokumen, dan jawabannya menyertakan sumber.",
+    "ar": "بعد التفعيل يمكن للزوار سؤال الذكاء الاصطناعي في صفحات المستندات، مع ذكر المصادر في كل إجابة."
   },
   "当前": {
     "zh-Hant": "目前",
@@ -959,6 +1007,22 @@
     "id": "Dokumen",
     "ar": "المستندات"
   },
+  "文档原文使用的语言，也是站点的基准语言；其他语言版本从它翻译。": {
+    "zh-Hant": "文件原文使用的語言，也是網站的基準語言；其他語言版本從它翻譯。",
+    "en": "The language your documents are written in, and the site’s base language. Other language versions are translated from it.",
+    "ja": "ドキュメントの原文の言語で、サイトの基準言語にもなります。他の言語版はここから翻訳されます。",
+    "ko": "문서 원문에 쓰는 언어이자 사이트의 기준 언어입니다. 다른 언어 버전은 이 언어에서 번역됩니다.",
+    "fr": "La langue de rédaction de vos documents et la langue de base du site ; les autres versions en sont traduites.",
+    "de": "Die Sprache, in der Ihre Dokumente geschrieben sind, und die Basissprache der Website; andere Sprachversionen werden daraus übersetzt.",
+    "es": "El idioma en que escribes los documentos y el idioma base del sitio; las demás versiones se traducen desde él.",
+    "pt": "O idioma em que os documentos são escritos e o idioma base do site; as outras versões são traduzidas a partir dele.",
+    "ru": "Язык, на котором написаны документы, и базовый язык сайта; версии на других языках переводятся с него.",
+    "it": "La lingua in cui scrivi i documenti e la lingua di base del sito; le altre versioni vengono tradotte da essa.",
+    "vi": "Ngôn ngữ viết tài liệu gốc và là ngôn ngữ cơ sở của trang; các phiên bản ngôn ngữ khác được dịch từ đây.",
+    "th": "ภาษาที่ใช้เขียนเอกสารต้นฉบับ และเป็นภาษาหลักของเว็บไซต์ ภาษาอื่นจะแปลจากภาษานี้",
+    "id": "Bahasa yang dipakai untuk menulis dokumen sekaligus bahasa dasar situs; versi bahasa lain diterjemahkan darinya.",
+    "ar": "اللغة التي تُكتب بها المستندات، وهي اللغة الأساسية للموقع؛ وتُترجم منها النسخ بلغات أخرى."
+  },
   "新密码": {
     "zh-Hant": "新密碼",
     "en": "New password",
@@ -990,6 +1054,22 @@
     "th": "รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านปัจจุบัน",
     "id": "Kata sandi baru harus berbeda dari yang sekarang.",
     "ar": "يجب أن تختلف كلمة المرور الجديدة عن الحالية."
+  },
+  "新建一篇文档，写完点“发布”即可上线。": {
+    "zh-Hant": "新建一篇文件，寫完點「發佈」即可上線。",
+    "en": "Create a document and click “Publish” when it’s ready to go live.",
+    "ja": "ドキュメントを作成し、書き終えたら「公開」をクリックすると公開されます。",
+    "ko": "문서를 만들고 다 쓴 뒤 ‘게시’를 누르면 공개됩니다.",
+    "fr": "Créez un document et cliquez sur « Publier » pour le mettre en ligne.",
+    "de": "Erstellen Sie ein Dokument und klicken Sie auf „Veröffentlichen“, um es online zu stellen.",
+    "es": "Crea un documento y haz clic en «Publicar» para ponerlo en línea.",
+    "pt": "Crie um documento e clique em “Publicar” para colocá-lo no ar.",
+    "ru": "Создайте документ и нажмите «Опубликовать», чтобы он появился на сайте.",
+    "it": "Crea un documento e fai clic su «Pubblica» per metterlo online.",
+    "vi": "Tạo một tài liệu, viết xong nhấn “Xuất bản” để đưa lên trang.",
+    "th": "สร้างเอกสาร เขียนเสร็จแล้วกด “เผยแพร่” ก็ขึ้นเว็บได้",
+    "id": "Buat dokumen, lalu klik “Terbitkan” setelah selesai agar tayang.",
+    "ar": "أنشئ مستندًا وانقر «نشر» عندما يجهز ليظهر على الموقع."
   },
   "新建文档": {
     "zh-Hant": "新建文件",
@@ -1407,6 +1487,22 @@
     "id": "Pengaturan situs",
     "ar": "إعدادات الموقع"
   },
+  "第 {0} 步，共 {1} 步": {
+    "zh-Hant": "第 {0} 步，共 {1} 步",
+    "en": "Step {0} of {1}",
+    "ja": "ステップ {0} / {1}",
+    "ko": "{1}단계 중 {0}단계",
+    "fr": "Étape {0} sur {1}",
+    "de": "Schritt {0} von {1}",
+    "es": "Paso {0} de {1}",
+    "pt": "Etapa {0} de {1}",
+    "ru": "Шаг {0} из {1}",
+    "it": "Passo {0} di {1}",
+    "vi": "Bước {0}/{1}",
+    "th": "ขั้นตอนที่ {0} จาก {1}",
+    "id": "Langkah {0} dari {1}",
+    "ar": "الخطوة {0} من {1}"
+  },
   "系统": {
     "zh-Hant": "系統",
     "en": "System",
@@ -1438,6 +1534,22 @@
     "th": "แก้ไขต่อ",
     "id": "Lanjutkan penyuntingan",
     "ar": "متابعة التحرير"
+  },
+  "翻译、AI 问答、发布时生成页面路径和搜索摘要都要用到模型。": {
+    "zh-Hant": "翻譯、AI 問答、發佈時生成頁面路徑和搜尋摘要都要用到模型。",
+    "en": "Translation, AI Q&A, and the page paths and search summaries made at publish time all need a model.",
+    "ja": "翻訳、AI Q&A、公開時のページパスと検索用概要の生成にはモデルが必要です。",
+    "ko": "번역, AI 질의응답, 게시할 때 페이지 경로와 검색 요약 생성에 모델이 필요합니다.",
+    "fr": "La traduction, les questions-réponses IA et les chemins et résumés générés à la publication nécessitent un modèle.",
+    "de": "Übersetzung, KI-Fragen & Antworten sowie Seitenpfade und Suchzusammenfassungen beim Veröffentlichen brauchen ein Modell.",
+    "es": "La traducción, las preguntas a la IA y las rutas y resúmenes de búsqueda al publicar necesitan un modelo.",
+    "pt": "Tradução, perguntas à IA e os caminhos e resumos de pesquisa gerados ao publicar precisam de um modelo.",
+    "ru": "Для перевода, вопросов к ИИ, а также путей страниц и описаний для поиска при публикации нужна модель.",
+    "it": "Traduzione, domande all’IA e i percorsi e riepiloghi per la ricerca generati alla pubblicazione richiedono un modello.",
+    "vi": "Dịch, hỏi đáp AI, tạo đường dẫn trang và tóm tắt tìm kiếm khi xuất bản đều cần mô hình.",
+    "th": "การแปล ถามตอบ AI และการสร้างพาธกับคำอธิบายการค้นหาตอนเผยแพร่ล้วนต้องใช้โมเดล",
+    "id": "Terjemahan, tanya jawab AI, serta jalur halaman dan ringkasan pencarian saat terbit memerlukan model.",
+    "ar": "تحتاج الترجمة وأسئلة الذكاء الاصطناعي وإنشاء مسارات الصفحات وملخصات البحث عند النشر إلى نموذج."
   },
   "至少 8 位。": {
     "zh-Hant": "至少 8 個字元。",
@@ -1711,6 +1823,22 @@
     "id": "Langsung ke konten",
     "ar": "تخطَّ إلى المحتوى"
   },
+  "还差 {0} 步": {
+    "zh-Hant": "還差 {0} 步",
+    "en": "{0} steps left",
+    "ja": "あと {0} ステップ",
+    "ko": "{0}단계 남음",
+    "fr": "Encore {0} étapes",
+    "de": "Noch {0} Schritte",
+    "es": "Faltan {0} pasos",
+    "pt": "Faltam {0} etapas",
+    "ru": "Осталось шагов: {0}",
+    "it": "Mancano {0} passi",
+    "vi": "Còn {0} bước",
+    "th": "เหลืออีก {0} ขั้นตอน",
+    "id": "Tinggal {0} langkah",
+    "ar": "تبقّى {0} خطوات"
+  },
   "还没有 MCP 令牌。": {
     "zh-Hant": "尚未產生 MCP 權杖。",
     "en": "No MCP tokens yet.",
@@ -1918,5 +2046,37 @@
     "th": "เกิดข้อผิดพลาดในหน้านี้",
     "id": "Terjadi kesalahan di halaman ini",
     "ar": "حدث خطأ في هذه الصفحة"
+  },
+  "（已完成）": {
+    "zh-Hant": "（已完成）",
+    "en": " (done)",
+    "ja": "（完了）",
+    "ko": " (완료)",
+    "fr": " (terminé)",
+    "de": " (erledigt)",
+    "es": " (hecho)",
+    "pt": " (concluído)",
+    "ru": " (выполнено)",
+    "it": " (completato)",
+    "vi": " (đã xong)",
+    "th": " (เสร็จแล้ว)",
+    "id": " (selesai)",
+    "ar": " (مكتمل)"
+  },
+  "（未完成）": {
+    "zh-Hant": "（未完成）",
+    "en": " (to do)",
+    "ja": "（未完了）",
+    "ko": " (미완료)",
+    "fr": " (à faire)",
+    "de": " (offen)",
+    "es": " (pendiente)",
+    "pt": " (pendente)",
+    "ru": " (не выполнено)",
+    "it": " (da fare)",
+    "vi": " (chưa xong)",
+    "th": " (ยังไม่เสร็จ)",
+    "id": " (belum)",
+    "ar": " (غير مكتمل)"
   }
 }

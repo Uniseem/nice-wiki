@@ -1,6 +1,6 @@
-import { DocumentTextRegular as FileText, AddRegular as Plus } from '@fluentui/react-icons';
+import { CheckmarkCircleFilled as CircleCheckFill, DocumentTextRegular as FileText, AddRegular as Plus } from '@fluentui/react-icons';
 import { api, EmptyBlock, ErrorBlock, LoadingBlock, navigate, PageHeader, useHasGrant, useLoad, useModelReadiness, t } from '@ui';
-import { Button, Heading, Icon, List, ListItem, Text, Timestamp } from '@ui/kit';
+import { Button, Card, Heading, Icon, List, ListItem, Text, Timestamp } from '@ui/kit';
 import type { MouseEvent, ReactNode } from 'react';
 
 type Doc = { documentId: string; title: string; state: string; lastPublishedAt?: string | null };
@@ -17,6 +17,7 @@ export default function Dashboard() {
   const canRead = useHasGrant('content.read');
   const canEdit = useHasGrant('content.edit');
   const canQa = useHasGrant('qa.manage');
+  const canModels = useHasGrant('model.manage');
   const models = useModelReadiness();
   const tree = useLoad((signal) => canRead ? api<Tree>('/v1/tree', { signal }) : Promise.resolve(null), [canRead]);
   const qa = useLoad((signal) => canQa ? api<{ policy: { enabled: boolean } }>('/v1/admin/policy', { signal }).then((result) => result.policy.enabled) : Promise.resolve(null), [canQa]);
@@ -29,38 +30,55 @@ export default function Dashboard() {
   const recent = published.filter((doc) => doc.lastPublishedAt)
     .sort((a, b) => (b.lastPublishedAt ?? '').localeCompare(a.lastPublishedAt ?? '')).slice(0, 6);
 
-  const steps: { title: string; action?: ReactNode }[] = [];
-  if (models === 'missing') steps.push({
-    title: t('接入模型'),
-    action: <Button label={t('去接入')} size="sm" variant="ghost" onClick={() => navigate('/admin/models')} />,
+  const steps: { done: boolean; title: string; description: string; action?: ReactNode }[] = [];
+  if (canModels && models !== 'unknown') steps.push({
+    done: models === 'ready', title: t('接入模型'),
+    description: t('翻译、AI 问答、发布时生成页面路径和搜索摘要都要用到模型。'),
+    action: <Button label={t('去接入')} size="sm" onClick={() => navigate('/admin/models')} />,
   });
-  if (canQa && qa.data === false) steps.push({
-    title: t('开启 AI 问答'),
-    action: <Button label={t('去设置')} size="sm" variant="ghost" onClick={() => navigate('/admin/qa?tab=policy')} />,
+  // 开了问答但还没有模型时，访客其实看不到问答入口：这一步不算完成，提示先接模型。
+  if (canQa && qa.data !== undefined && qa.data !== null) steps.push({
+    done: qa.data && models !== 'missing', title: t('开启 AI 问答'),
+    description: qa.data ? t('已开启，接入模型后访客才看得到。') : t('开启后，访客可以在文档页向 AI 提问，回答附带出处。'),
+    action: !qa.data && <Button label={t('去设置')} size="sm" onClick={() => navigate('/admin/qa?tab=policy')} />,
   });
-  if (canEdit && tree.data && !published.length) steps.push({ title: t('发布第一篇文档') });
+  if (canRead && tree.data) steps.push({
+    done: published.length > 0, title: t('发布第一篇文档'),
+    description: t('写好后点“发布”，访客就能在站点上看到。'),
+    action: canEdit && <Button label={t('新建文档')} size="sm" onClick={() => navigate('/admin/content?new=1')} />,
+  });
+  const remaining = steps.filter((step) => !step.done).length;
 
   return (
     <>
       <PageHeader title={t('仪表盘')} actions={canEdit && (
         <Button label={t('新建文档')} variant="primary" icon={<Icon icon={Plus} />} onClick={() => navigate('/admin/content?new=1')} />
       )} />
-      {steps.length > 0 && (
-        <section aria-labelledby="nw-setup">
-          <Heading id="nw-setup" level={3} accessibilityLevel={2}>{t('站点准备')}</Heading>
-          <ul className="mt-2 divide-y divide-separator border-y border-separator">
+      {remaining > 0 && (
+        <Card aria-labelledby="nw-setup" padding={0}>
+          <header className="flex items-baseline justify-between gap-3 border-b border-separator px-5 py-3.5">
+            <Heading id="nw-setup" level={3} accessibilityLevel={2}>{t('站点准备')}</Heading>
+            <span className="text-xs text-muted tabular-nums">{t('还差 {0} 步', remaining)}</span>
+          </header>
+          <ol className="divide-y divide-separator">
             {steps.map((step) => (
-              <li key={step.title} className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
-                {step.title}
-                {step.action}
+              <li key={step.title} className="flex items-center gap-3 px-5 py-3">
+                {step.done ? <CircleCheckFill aria-hidden className="size-4 shrink-0 text-success" />
+                  : <span aria-hidden className="size-4 shrink-0 rounded-full border-[1.5px] border-foreground/30" />}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={step.done ? 'text-sm text-muted line-through decoration-muted/40' : 'text-sm font-medium'}>{step.title}<span className="sr-only">{step.done ? t('（已完成）') : t('（未完成）')}</span></span>
+                  {!step.done && <span className="text-xs text-muted">{step.description}</span>}
+                </span>
+                {!step.done && step.action}
               </li>
             ))}
-          </ul>
-        </section>
+          </ol>
+        </Card>
       )}
       {canRead && (
-        tree.error ? <ErrorBlock error={tree.error} onRetry={tree.reload} /> : !tree.data ? <LoadingBlock /> : !documents.length ? (
-          !steps.length && <EmptyBlock title={t('还没有文档')} icon={<Icon icon={FileText} />} />
+        tree.error ? <ErrorBlock error={tree.error} onRetry={tree.reload} /> : !tree.data ? <LoadingBlock /> : !documents.length ? remaining > 0 ? null : (
+          <EmptyBlock icon={<Icon icon={FileText} />} title={t('还没有文档')} description={t('新建一篇文档，写完点“发布”即可上线。')}
+            action={canEdit && <Button label={t('新建文档')} variant="primary" icon={<Icon icon={Plus} />} onClick={() => navigate('/admin/content?new=1')} />} />
         ) : (
           <div className="grid gap-6 lg:grid-cols-2">
             <DocumentList title={t('继续编辑')} empty={t('没有未发布的修改。')} documents={unpublished} pending={pending} />

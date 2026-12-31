@@ -56,7 +56,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
           </div>
         </Drawer>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-background px-2 sm:px-4">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-surface px-2 sm:px-4">
             <Button label={t('打开导航')} icon={<Bars />} isIconOnly variant="ghost" size="sm" className="md:hidden" onClick={() => setMobileOpen(true)} />
             {!claims && page && (
               <Breadcrumbs label={t('当前位置')} className="min-w-0 flex-1">
@@ -97,7 +97,7 @@ function Brand({ name, brand, iconOnly = false }: { name: string; brand: ReturnT
     <a href="/admin/dashboard" onClick={(event) => follow(event, '/admin/dashboard')} aria-label={iconOnly ? name : undefined}
       className={cn('flex min-w-0 items-center gap-2.5 rounded-[var(--nw-radius-control)] p-1 transition-colors hover:bg-surface-tertiary/50', iconOnly && 'justify-center')}>
       <SiteMark brand={brand} className="size-7 shrink-0 rounded-md" />
-      {!iconOnly && <span className="truncate text-[17px] font-bold tracking-tight">{name}</span>}
+      {!iconOnly && <span className="truncate text-sm font-semibold">{name}</span>}
     </a>
   );
   return iconOnly ? <Tooltip content={name} placement="end">{link}</Tooltip> : link;
@@ -134,18 +134,19 @@ function Navigation({ items, current, iconOnly = false }: { items: Page[]; curre
     const links = items.filter((page) => (page.navigation || items.length === 1) && page.section === section);
     if (!links.length) return null;
     return (
-      <section key={section || 'home'} aria-label={section || undefined} className="flex flex-col gap-0.5 border-t border-separator py-2 first:border-0 first:pt-0">
+      <section key={section || 'home'} aria-label={section || undefined} className={cn('flex flex-col gap-px', section && 'mt-4 first:mt-0')}>
+        {section && (iconOnly ? <span aria-hidden className="mx-3 mb-1 border-t border-separator" /> : <span aria-hidden className="px-2.5 pb-1 pt-1 text-xs font-semibold text-muted">{section}</span>)}
         {links.map((page) => {
           const selected = current?.key === page.key;
           const link = (
             <a key={page.key} href={page.path} aria-current={selected ? 'page' : undefined} aria-label={iconOnly ? page.label : undefined}
               onClick={(event) => follow(event, page.path)}
-              className={cn('flex h-9 items-center gap-2.5 rounded-md text-sm transition-colors',
-                iconOnly ? 'justify-center' : 'px-2.5',
+              className={cn('relative flex h-9 items-center gap-2.5 rounded-[var(--nw-radius-control)] px-2.5 text-sm transition-colors',
+                iconOnly && 'justify-center px-0',
                 selected
-                  ? 'bg-accent-soft font-semibold text-accent-soft-foreground'
-                  : 'text-foreground hover:bg-default')}>
-              <page.icon aria-hidden className={cn('size-5 shrink-0', !selected && 'text-muted')} />
+                  ? 'bg-surface-tertiary/70 font-semibold text-foreground before:absolute before:start-0 before:top-1/2 before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent'
+                  : 'text-foreground hover:bg-surface-tertiary/50')}>
+              <page.icon aria-hidden className={cn('size-5 shrink-0', selected ? 'text-accent' : 'text-muted')} />
               {!iconOnly && <span className="truncate">{page.label}</span>}
             </a>
           );

@@ -20,6 +20,11 @@
 @source "../../../../libs/platform/web/ui/kit";
 @source "../../../memory/web/src";
 
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
 @layer base {
   html,
   body {
@@ -44,11 +49,6 @@
     cursor: col-resize !important;
     user-select: none !important;
   }
-}
-
-.nw-auth .fui-Input {
-  min-height: 42px;
-  font-size: 1rem;
 }
 
 @layer components {

@@ -1,4 +1,5 @@
 import { newKey as newId } from '@ui/key';
+import { Card as FluentCard, CardHeader } from '@fluentui/react-components';
 import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, ImageRegular as Picture, AddRegular as Plus, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { LogoGithub } from '@ui/kit/logos';
@@ -51,7 +52,7 @@ type TabProps = { config: Config; onSaved: (config: Config) => void };
 
 type CustomHome = { uploaded: boolean; fileName: string; byteSize: number; sha256: string; uploadedAt: string | null; linksDocs: boolean; linksAsk: boolean; fallback: boolean };
 
-// 首页来源：默认首页或站长上传的 HTML。
+// 首页来源：默认首页（「坚守传统」进文档、「拥抱 AI」进问答），或站长上传自己做的 HTML。
 // 自定义页面里的按钮由站长自己写，链接到 /docs 和 /ask 即可；公开站在隔离框里显示它，不在本站源下运行。
 function CustomHomePanel() {
   const current = useLoad((signal) => api<{ customHome: CustomHome }>('/v1/home/custom', { signal }).then((result) => result.customHome), []);
@@ -62,22 +63,25 @@ function CustomHomePanel() {
   const save = (body: { fileName: string; html?: string; fallback: boolean }, done: string) => run(async () => {
     const result = await api<{ customHome: CustomHome }>('/v1/home/custom', { method: 'PUT', body });
     current.setData(result.customHome);
-    setSource(null);
   }, done);
   const upload = (file: File) => void file.text().then((html) => save({ fileName: file.name, html, fallback: home?.fallback ?? true }, t('自定义首页已发布')));
   if (current.error && !home) return <ErrorBlock error={current.error} onRetry={current.reload} />;
   if (!home) return <LoadingBlock lines={3} />;
+  const option = (value: 'default' | 'custom', title: string, description: string) => (
+    <FluentCard role="radio" aria-checked={mode === value} selected={mode === value} appearance="outline" className="min-w-0 flex-1"
+      onSelectionChange={() => {
+        setSource(value);
+        if (value === 'default' && home.uploaded) void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'));
+      }}>
+      <CardHeader header={<Text weight="semibold">{title}</Text>} description={<Text type="supporting" color="secondary">{description}</Text>} />
+    </FluentCard>
+  );
   return (
-    <Panel>
-      <RadioInput<'default' | 'custom'> label={t('首页来源')} value={mode} isDisabled={busy}
-        options={[{ value: 'default', label: t('默认首页') }, { value: 'custom', label: t('自定义 HTML') }]}
-        onChange={(value) => {
-          if (value === 'default' && home.uploaded) {
-            void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'));
-          } else {
-            setSource(value);
-          }
-        }} />
+    <Panel title={t('首页来源')}>
+      <HStack gap={3} wrap="wrap">
+        {option('default', t('默认首页'), t('两块入口：「坚守传统」进文档，「拥抱 AI」进问答。'))}
+        {option('custom', t('自定义 HTML'), t('上传你自己做的页面，按钮跳到哪里由你决定。'))}
+      </HStack>
       {mode === 'custom' && <VStack gap={4}>
         {home.uploaded ? (
           <HStack gap={3} align="center" className="rounded-[var(--nw-radius-control)] border border-border bg-surface-secondary px-4 py-3">
@@ -117,7 +121,7 @@ const basicFields = (config: Config) => ({
   description: config.description, indexingEnabled: config.indexingEnabled,
 });
 
-// 只有选“文档”时才直接打开第一篇文档。
+// “自动”显示默认首页（坚守传统 / 拥抱 AI 两块）；只有选“文档”时才直接打开第一篇文档。
 const homeModeHint: Record<string, string> = {
   auto: t('显示默认首页：「坚守传统」与「拥抱 AI」两块入口；选了首页版式时用版式。'),
   landing: t('总是先显示下面的首页主视觉。'),
@@ -152,12 +156,12 @@ function BasicTab({ config, onSaved }: TabProps) {
 
   return (
     <div className="grid gap-6 xl:grid-cols-3">
-      <Panel className="xl:col-span-2" title={t('基本信息')}>
+      <Panel className="xl:col-span-2" title={t('基本信息')} description={t('显示在公开站页头、浏览器标签和搜索结果里。')}>
         <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
             <FormGrid>
               <TextInput isRequired label={t('站点名称')} maxLength={120} value={form.name} onChange={set('name')} />
-              <ColorInput label={t('主题色')} value={form.themeColor} onChange={set('themeColor')} />
+              <ColorInput description={t('公开站的按钮、链接等强调色。')} label={t('主题色')} value={form.themeColor} onChange={set('themeColor')} />
             </FormGrid>
             <TextInput description={t('示例：{0}', example)} label={t('标题模板')} placeholder="{title} | {site}" value={form.titleTemplate} onChange={set('titleTemplate')} />
             <TextInput isRequired label={t('公开地址')} type="url" value={form.publicBaseURL} onChange={set('publicBaseURL')}
@@ -242,7 +246,7 @@ function MenuTab({ config, onSaved }: TabProps) {
   }, t('菜单栏已保存'));
   const add = () => setRows((current) => [...current, { key: newId(), link: { text: '', url: '' } }]);
 
-  return <Panel title={t('公开站菜单栏')}
+  return <Panel title={t('公开站菜单栏')} description={t('链接按列表顺序出现在首页、文档和问答页。')}
     actions={<Button label={t('添加链接')} icon={<Plus />} variant="secondary" isDisabled={busy || rows.length >= 6} onClick={add} />}>
     <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy) void save(); }}>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
@@ -413,7 +417,7 @@ function BannerForm({ config, onSaved, body }: TabProps & { body: BannerBody }) 
   })();
   return (
     <div className="grid gap-6 xl:grid-cols-3">
-      <Panel className="xl:col-span-2" title={t('公告横幅')}>
+      <Panel className="xl:col-span-2" title={t('公告横幅')} description={t('显示在公开站每个页面顶部的一条通知，访客可以关闭。')}>
         <form onSubmit={(event) => { event.preventDefault(); if (dirty && !busy && !invalidRange) void save(); }}>
           <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5">
             <TextInput isRequired label={t('横幅文字')} maxLength={2000} placeholder={t('例如：v2.0 已发布，查看更新说明')} value={text} onChange={setText} />
@@ -463,7 +467,7 @@ function FooterTab({ config, onSaved }: TabProps) {
   const kept = config.footer.links.filter((link) => link.target.kind !== 'external').length;
   const setLink = (index: number, patch: Partial<{ text: string; url: string }>) => setForm((current) => ({ ...current, links: current.links.map((link, i) => i === index ? { ...link, ...patch } : link) }));
   return (
-    <Panel title={t('页脚')}>
+    <Panel title={t('页脚')} description={t('显示在公开站每个页面底部。')}>
       <form onSubmit={(event) => { event.preventDefault(); if (dirty && !incompleteLinks && !busy) void save(); }}>
         <fieldset disabled={busy} className="flex min-w-0 max-w-3xl flex-col gap-5">
           <TextInput label={t('版权信息')} placeholder={t('© 2026 示例团队')} value={form.copyright} onChange={(copyright) => setForm({ ...form, copyright })} />

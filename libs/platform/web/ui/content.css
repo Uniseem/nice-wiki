@@ -1,9 +1,9 @@
-/* 后台编辑器与公开站共用正文排版和外观变量。 */
+/* 文档正文排版：后台编辑器与公开页共用，颜色全部取 HeroUI 主题变量，明暗自动适配。 */
 
 @layer components {
   .nw-prose {
-    @apply text-foreground;
-    font-size: var(--nw-prose-size, 1rem);
+    @apply text-muted;
+    font-size: var(--nw-prose-size, 1.125rem);
     line-height: var(--nw-prose-leading, 1.75);
     font-family: var(--nw-font-body);
     overflow-wrap: anywhere;
@@ -12,14 +12,14 @@
   .nw-prose > :first-child { margin-top: 0; }
   .nw-prose > :last-child { margin-bottom: 0; }
   .nw-prose h1 { @apply mt-10 mb-4 text-3xl font-semibold tracking-tight; }
-  .nw-prose h2 { @apply mt-10 mb-4 text-[28px] font-semibold leading-10 tracking-tight; }
-  .nw-prose h3 { @apply mt-8 mb-3 text-[19px] font-bold leading-7; }
-  .nw-prose h4 { @apply mt-6 mb-2 text-[17px] font-semibold; }
+  .nw-prose h2 { @apply mt-14 mb-5 text-[28px] font-semibold leading-9 tracking-tight; }
+  .nw-prose h3 { @apply mt-10 mb-4 text-[23px] font-semibold leading-8 tracking-tight; }
+  .nw-prose h4 { @apply mt-7 mb-2 text-lg font-semibold; }
   .nw-prose :is(h1, h2, h3, h4) { @apply text-foreground; scroll-margin-top: 5.5rem; }
-  /* 主题包可为正文指定独立字体，标题沿用界面字体。 */
+  /* 各级标题的中文和字母都用无衬线字，正文才用 Georgia。 */
   .nw-prose :is(h1, h2, h3, h4, h5, h6) { font-family: var(--font-sans); }
-  .nw-prose p { @apply my-3.5; font-size: inherit; line-height: inherit; font-family: inherit; color: inherit; }
-  .nw-prose a { @apply font-medium text-accent-soft-foreground underline decoration-accent/50 underline-offset-4 transition-colors hover:decoration-accent; }
+  .nw-prose p { @apply my-6; font-size: inherit; line-height: inherit; font-family: inherit; color: inherit; }
+  .nw-prose a { @apply font-medium text-accent underline decoration-accent/40 underline-offset-4 transition-colors hover:decoration-accent; }
   .nw-prose strong { @apply font-semibold text-foreground; }
   .nw-prose mark { @apply rounded-sm bg-warning-soft px-0.5 text-foreground; }
   .nw-prose mark[data-color] {
