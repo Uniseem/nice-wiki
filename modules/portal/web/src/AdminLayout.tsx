@@ -56,7 +56,7 @@ export function AdminLayout({ account, onSignOut }: { account: Account; onAccoun
           </div>
         </Drawer>
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b border-separator bg-surface px-2 sm:px-4">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-separator bg-background px-2 sm:px-5">
             <Button label={t('打开导航')} icon={<Bars />} isIconOnly variant="ghost" size="sm" className="md:hidden" onClick={() => setMobileOpen(true)} />
             {!claims && page && (
               <Breadcrumbs label={t('当前位置')} className="min-w-0 flex-1">
@@ -97,7 +97,7 @@ function Brand({ name, brand, iconOnly = false }: { name: string; brand: ReturnT
     <a href="/admin/dashboard" onClick={(event) => follow(event, '/admin/dashboard')} aria-label={iconOnly ? name : undefined}
       className={cn('flex min-w-0 items-center gap-2.5 rounded-[var(--nw-radius-control)] p-1 transition-colors hover:bg-surface-tertiary/50', iconOnly && 'justify-center')}>
       <SiteMark brand={brand} className="size-7 shrink-0 rounded-md" />
-      {!iconOnly && <span className="truncate text-sm font-semibold">{name}</span>}
+      {!iconOnly && <span className="truncate text-[17px] font-bold tracking-tight">{name}</span>}
     </a>
   );
   return iconOnly ? <Tooltip content={name} placement="end">{link}</Tooltip> : link;
@@ -109,9 +109,9 @@ function Sidebar({ header, footer, rail, setRail, children }: { header: ReactNod
   const toggleLabel = rail ? t('展开侧栏') : t('收起侧栏');
   const toggle = <Button label={toggleLabel} icon={<LayoutSideContentLeft />} isIconOnly variant="ghost" size="sm" aria-controls="nw-admin-navigation" aria-expanded={!rail} onClick={() => setRail(!rail)} />;
   return (
-    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface-secondary md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
+    <aside id="nw-admin-navigation" className={cn('relative hidden h-full shrink-0 flex-col border-e border-separator bg-surface md:flex', !pane.dragging && 'transition-[width] duration-200 motion-reduce:transition-none')}
       style={{ width: pane.width }}>
-      <div className={cn('flex h-12 shrink-0 items-center gap-1 px-2', rail ? 'justify-center' : 'justify-between')}>
+      <div className={cn('flex h-14 shrink-0 items-center gap-1 px-2', rail ? 'justify-center' : 'justify-between')}>
         {rail ? toggle : <>{header}{toggle}</>}
       </div>
       {rail && <div className="flex justify-center pb-1">{header}</div>}
@@ -141,12 +141,12 @@ function Navigation({ items, current, iconOnly = false }: { items: Page[]; curre
           const link = (
             <a key={page.key} href={page.path} aria-current={selected ? 'page' : undefined} aria-label={iconOnly ? page.label : undefined}
               onClick={(event) => follow(event, page.path)}
-              className={cn('relative flex h-9 items-center gap-2.5 rounded-[var(--nw-radius-control)] px-2.5 text-sm transition-colors',
+              className={cn('flex h-10 items-center gap-3 rounded-full px-3 text-[15px] transition-colors',
                 iconOnly && 'justify-center px-0',
                 selected
-                  ? 'bg-surface-tertiary/70 font-semibold text-foreground before:absolute before:start-0 before:top-1/2 before:h-4 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-accent'
-                  : 'text-foreground hover:bg-surface-tertiary/50')}>
-              <page.icon aria-hidden className={cn('size-5 shrink-0', selected ? 'text-accent' : 'text-muted')} />
+                  ? 'bg-accent font-semibold text-accent-foreground'
+                  : 'text-foreground hover:bg-default')}>
+              <page.icon aria-hidden className={cn('size-5 shrink-0', !selected && 'text-muted')} />
               {!iconOnly && <span className="truncate">{page.label}</span>}
             </a>
           );

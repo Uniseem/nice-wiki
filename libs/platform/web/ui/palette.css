@@ -1,66 +1,91 @@
-/* 公开站与后台共用的配色，取自 Fluent 2 Web 主题（webLightTheme / webDarkTheme）的中性色、品牌色和状态色。 */
+/* 官网与 Wiki 共用的 Figtree 字体。由 Vite 打入两个前端，中文按设备选择系统字体。 */
+@import "@fontsource-variable/figtree";
+
+@theme static {
+  --font-sans: "Figtree Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+  --radius-md: .375rem;
+  --radius-lg: .625rem;
+  --radius-xl: .75rem;
+  --radius-3xl: 1.75rem;
+}
+
+/* Fluent 组件与 Tailwind 都从这里取色。外观包可覆盖同名变量。 */
 @layer base {
   :root,
   [data-theme="light"] {
     --nw-font-body: var(--font-sans);
-    --background: #fafafa;
-    --foreground: #242424;
+    --background: #f3efe7;
+    --foreground: #251f1d;
     --surface: #ffffff;
-    --surface-secondary: #f5f5f5;
-    --surface-tertiary: #ebebeb;
+    --surface-secondary: #f1f1f1;
+    --surface-tertiary: #e2e2e2;
     --overlay: #ffffff;
-    --muted: #616161;
-    --default: #f0f0f0;
-    --default-foreground: #242424;
+    --muted: #474747;
+    --default: rgb(0 0 0 / 6%);
+    --default-foreground: var(--foreground);
     --field-background: #ffffff;
-    --border: #d1d1d1;
-    --separator: #e0e0e0;
-    --accent: #0f6cbd;
+    --border: #d4d4d4;
+    --separator: rgb(0 0 0 / 8%);
+    --accent: #211f20;
     --accent-foreground: #ffffff;
-    --accent-soft: #ebf3fc;
-    --accent-soft-foreground: #0f6cbd;
-    --focus: #000000;
-    --danger: #c50f1f;
+    --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --accent-soft-foreground: var(--accent);
+    --accent-hover: color-mix(in srgb, var(--accent) 86%, var(--accent-foreground));
+    --accent-pressed: color-mix(in srgb, var(--accent) 76%, var(--accent-foreground));
+    --focus: #0067ce;
+    --danger: #c0262c;
     --danger-foreground: #ffffff;
     --danger-soft: #fdf3f4;
-    --warning: #bc4b09;
+    --warning: #836700;
     --warning-foreground: #ffffff;
     --warning-soft: #fff9f5;
-    --success: #107c10;
+    --success: #2f7d33;
     --success-foreground: #ffffff;
     --success-soft: #f1faf1;
-    --surface-shadow: none;
+    --nw-book-background: #fae19e;
+    --nw-book-foreground: #4b3900;
+    --nw-chat-background: #b9d7ff;
+    --nw-chat-foreground: #003978;
+    --surface-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 4px 12px rgb(0 0 0 / 4%);
     --field-shadow: none;
-    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.12), 0 8px 16px rgb(0 0 0 / 0.14);
+    --overlay-shadow: 0 2px 4px rgb(0 0 0 / 5%), 0 4px 12px rgb(0 0 0 / 10%);
   }
   :is(.dark, [data-theme="dark"]) {
-    --background: #1f1f1f;
+    --background: #1f1e23;
     --foreground: #ffffff;
-    --surface: #292929;
-    --surface-secondary: #2e2e2e;
-    --surface-tertiary: #3d3d3d;
-    --overlay: #292929;
-    --muted: #adadad;
-    --default: #3d3d3d;
+    --surface: #262626;
+    --surface-secondary: #1b1b1b;
+    --surface-tertiary: #383838;
+    --overlay: #1b1b1b;
+    --muted: #b4b4b4;
+    --default: rgb(255 255 255 / 10%);
     --default-foreground: #ffffff;
-    --field-background: #292929;
-    --border: #666666;
-    --separator: #3d3d3d;
-    --accent: #115ea3;
-    --accent-foreground: #ffffff;
-    --accent-soft: #082338;
-    --accent-soft-foreground: #479ef5;
-    --focus: #ffffff;
-    --danger: #d13438;
-    --danger-foreground: #ffffff;
+    --field-background: #262626;
+    --border: #525252;
+    --separator: rgb(255 255 255 / 10%);
+    --accent: #ababab;
+    --accent-foreground: #000000;
+    --accent-soft: color-mix(in srgb, var(--accent) 20%, var(--surface));
+    --accent-soft-foreground: #e2e2e2;
+    --accent-hover: color-mix(in srgb, var(--accent) 75%, var(--foreground));
+    --accent-pressed: color-mix(in srgb, var(--accent) 55%, var(--foreground));
+    --focus: #88bcff;
+    --danger: #ff9890;
+    --danger-foreground: #111111;
     --danger-soft: #3f1011;
-    --warning: #faa06b;
+    --warning: #eec448;
     --warning-foreground: #000000;
     --warning-soft: #4a1e04;
-    --success: #54b054;
+    --success: #90ca90;
     --success-foreground: #000000;
     --success-soft: #052505;
-    --overlay-shadow: 0 0 2px rgb(0 0 0 / 0.24), 0 8px 16px rgb(0 0 0 / 0.28);
+    --nw-book-background: #453a1c;
+    --nw-book-foreground: #eec448;
+    --nw-chat-background: #253c5a;
+    --nw-chat-foreground: #a1caff;
+    --surface-shadow: 0 2px 8px rgb(0 0 0 / 20%), inset 0 0 0 1px var(--separator);
+    --overlay-shadow: 0 4px 12px rgb(0 0 0 / 45%), inset 0 0 0 1px var(--separator);
   }
 }
 

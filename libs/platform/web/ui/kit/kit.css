@@ -1,10 +1,18 @@
 /* 自建组件的共用变量与少量无法用工具类表达的规则。后台与公开站都引入；颜色一律取 palette.css 或主题包的变量。 */
 
 @layer base {
-  /* 零优先级的默认值：公开站样式和主题包里的同名变量总会覆盖它们。 */
+  /* 公开站主题包里的同名变量优先。 */
   :where(:root) {
-    --nw-radius-control: 4px;
-    --nw-radius-card: 8px;
+    --nw-radius-control: var(--radius-lg);
+    --nw-radius-card: var(--radius-xl);
+    --nw-radius-page: var(--radius-3xl);
+    --nw-radius-button: 9999px;
+  }
+
+  /* 主题包自定圆角时，按钮、首页和阅读区也服从它的形状设置。 */
+  :root[data-nw-theme]:not([data-nw-theme="classic"], [data-nw-theme=""]) {
+    --nw-radius-page: var(--nw-radius-card);
+    --nw-radius-button: var(--nw-radius-control);
   }
 
   ::selection {
@@ -15,4 +23,22 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
+}
+
+/* Fluent 的三档按钮及键盘焦点各自取用同一组圆角变量。 */
+:is(.fui-Button, .fui-MenuButton) {
+  --borderRadiusSmall: var(--nw-radius-button);
+  --borderRadiusMedium: var(--nw-radius-button);
+  --borderRadiusLarge: var(--nw-radius-button);
+}
+
+/* 同时控制 Card 的外框和 ::after 焦点描边。 */
+.fui-FluentProvider .fui-Card {
+  --fui-Card--border-radius: var(--nw-radius-card);
+}
+
+.fui-FluentProvider :is(.fui-Input, .fui-Textarea, .fui-Dropdown, .fui-SpinButton) {
+  --colorNeutralBackground1: var(--field-background);
+  --colorNeutralStrokeAccessible: var(--border);
+  --colorCompoundBrandStroke: var(--focus);
 }

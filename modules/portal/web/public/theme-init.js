@@ -8,6 +8,5 @@
     root.classList.add(theme);
     root.setAttribute('data-theme', theme);
     root.style.colorScheme = theme;
-    root.style.backgroundColor = theme === 'dark' ? '#1f1f1f' : '#fafafa';
   } catch (e) { /* 存储不可用时保持浏览器默认 */ }
 })();

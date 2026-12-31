@@ -4,10 +4,10 @@
   "version": "1.0.0",
   "name": { "zh": "经典", "zh-Hant": "經典", "en": "Classic", "ja": "クラシック" },
   "description": {
-    "zh": "nice-wiki 默认外观：中性灰配色、正文衬线字，明暗两套配色。",
-    "zh-Hant": "nice-wiki 預設外觀：中性灰配色、正文襯線字，明暗兩套配色。",
-    "en": "The default nice-wiki look: neutral greys, serif body text, light and dark.",
-    "ja": "nice-wiki の標準の外観。ニュートラルなグレー、本文はセリフ体、ライトとダーク。"
+    "zh": "暖色背景、Figtree 无衬线字体与圆角控件，支持浅色和深色。",
+    "zh-Hant": "暖色背景、Figtree 無襯線字體與圓角控制項，支援淺色和深色。",
+    "en": "Warm neutrals, Figtree typography and rounded controls in light and dark modes.",
+    "ja": "温かみのある背景に Figtree と丸みのあるコントロールを組み合わせたライト・ダーク対応のテーマ。"
   },
   "author": "nice-wiki",
   "license": "MIT",

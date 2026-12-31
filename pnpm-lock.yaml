@@ -20,6 +20,9 @@ importers:
       '@fluentui/react-icons':
         specifier: 2.0.348
         version: 2.0.348(react@19.3.1)
+      '@fontsource-variable/figtree':
+        specifier: 6.0.1
+        version: 6.0.1
       '@tiptap/core':
         specifier: 3.32.0
         version: 3.32.0(@tiptap/pm@3.32.0)
@@ -1289,6 +1292,9 @@ packages:
 
   '@fluentui/tokens@1.0.0-alpha.25':
     resolution: {integrity: sha512-4CiBaJELy/aJV0Gjkw9kZwd4fmUnm5jyvYrTbngHmT31vCMcSZ9gcm1yzJUc5/QtIZ4rEXctXJ4cXE+EQxQxZw==}
+
+  '@fontsource-variable/figtree@6.0.1':
+    resolution: {integrity: sha512-F85BdAajd8zdEcFGm+98Po8N64bls9ME7SfFD+YJzi983zN0Kzps5r8oiQTqpq5hmOHMVIet4wKMUwpPVtzUiw==}
 
   '@griffel/core@1.21.4':
     resolution: {integrity: sha512-Pt6tjaBCOYYC76L7U5yl3r+UqOGXEbeskvYuqUsUzaVQR2ueoMErA2+bRjvVPFr8NvvhPVU+QNBqd9Deg5st2A==}
@@ -5183,6 +5189,8 @@ snapshots:
   '@fluentui/tokens@1.0.0-alpha.25':
     dependencies:
       '@swc/helpers': 0.5.23
+
+  '@fontsource-variable/figtree@6.0.1': {}
 
   '@griffel/core@1.21.4':
     dependencies:

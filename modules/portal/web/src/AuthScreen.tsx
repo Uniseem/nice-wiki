@@ -92,16 +92,16 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
   const canSubmit = step === 'site' ? Boolean(siteName.trim()) : Boolean(accountName.trim() && password && (step !== 'register' || (password.length >= 8 && confirmation === password)));
 
   return (
-    <Center role="main" axis="both" minHeight="100dvh" padding={6}>
+    <Center role="main" axis="both" minHeight="100dvh" className="nw-auth px-4 py-16">
       <header className="absolute end-4 top-4">
         <HStack gap={1}>{step !== 'loading' && step !== 'language' && <LanguageMenu />}<ThemeMenu /></HStack>
       </header>
-      <VStack gap={4} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 25rem)"}>
+      <VStack gap={6} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 27rem)"}>
         <HStack gap={2} align="center">
           <SiteMark brand={brand} className="size-9 shrink-0 rounded-lg text-sm" />
-          <Text weight="semibold">{brand.name || 'nice-wiki'}</Text>
+          <span className="min-w-0 break-words text-2xl font-bold tracking-tight">{brand.name || 'nice-wiki'}</span>
         </HStack>
-        <Card padding={6} width="100%" className="shadow-overlay">
+        <Card padding={6} width="100%">
           {step === 'loading' ? <CenteredSpinner /> : step === 'language' ? <LanguagePicker /> : (
             <VStack gap={4}>
               <VStack gap={1}>
@@ -110,7 +110,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                 {step === 'register' && <Text color="secondary">{t('这是站点唯一的超级管理员，请记好密码。')}</Text>}
               </VStack>
               <form onSubmit={(event) => { event.preventDefault(); if (canSubmit && !busy) void submit(); }}>
-                <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
+                <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
                   {step === 'site' ? (
                     <>
                       <TextInput hasAutoFocus isRequired label={t('站点名称')} placeholder={t('例如：产品文档')} value={siteName} onChange={(value) => setSiteName(value.slice(0, 120))} />
@@ -133,7 +133,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                     </>
                   )}
                   {error && <Banner status="error" title={error} />}
-                  <Button label={submitLabel} variant="primary" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
+                  <Button label={submitLabel} variant="primary" size="lg" type="submit" width="100%" isLoading={busy} isDisabled={!canSubmit} />
                 </fieldset>
               </form>
               {/* 没有邮件找回：超管忘记密码时在服务器上放一个重置文件，身份服务几秒内读到并改密码。 */}
