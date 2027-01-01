@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="{{asset "site.css"}}">
 {{with .Theme.CSS}}<style>{{.}}</style>{{end}}
 {{with .Theme.Stylesheet}}<link rel="stylesheet" href="{{.}}">{{end}}
-{{if .Accent}}<style>:root{--nw-brand:{{.Accent}};--nw-brand-foreground:#fff;--nw-brand-mark:{{.Accent}}}</style>{{end}}
+{{if .Accent}}<style>:root{--nw-brand:{{.Accent}};--nw-brand-foreground:#fff}</style>{{end}}
 {{.ExtraHead}}
 <script type="module" src="{{asset "site.js"}}"></script>
 </head>
@@ -22,7 +22,7 @@
 <header class="nw-site-header sticky top-0 z-40">
   <div class="nw-header-inner mx-auto flex h-16 w-full items-center gap-2">
     <a href="{{.HomeURL}}" class="nw-brand flex min-w-0 items-center gap-2.5 rounded-xl font-semibold text-foreground">
-      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-8 w-auto max-w-32 object-contain">{{else}}<span class="nw-brand-mark" aria-hidden="true">{{.MarkLetter}}</span>{{end}}
+      {{if .LogoURL}}<img src="{{.LogoURL}}" alt="" height="32" class="h-8 w-auto max-w-32 object-contain">{{else}}{{.Mark}}{{end}}
       <span class="truncate">{{.SiteName}}</span>
     </a>
     <div class="ms-auto flex min-w-0 shrink-0 items-center gap-1" id="nw-header">
@@ -38,7 +38,7 @@
 {{define "foot"}}
 {{if or .HasFooter (and (ne .Kind "home") (ne .Kind "ask"))}}<footer class="nw-site-footer mt-auto border-t border-separator">
   <div class="nw-footer-inner mx-auto w-full">
-    <a class="nw-footer-brand" href="{{.HomeURL}}">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="" class="h-6 w-auto max-w-24 object-contain">{{else}}<span class="nw-brand-mark" aria-hidden="true">{{.MarkLetter}}</span>{{end}}<span>{{.SiteName}}</span></a>
+    <a class="nw-footer-brand" href="{{.HomeURL}}">{{if .LogoURL}}<img src="{{.LogoURL}}" alt="" height="24" class="h-6 w-auto max-w-24 object-contain">{{else}}{{.Mark}}{{end}}<span>{{.SiteName}}</span></a>
     <nav class="nw-footer-links flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="{{.T "文档"}}">
       {{if not .HomeIsDocument}}<a href="{{.HomeURL}}">{{.T "首页"}}</a>{{end}}
       {{if .AIEnabled}}<a href="{{.AskURL}}">{{.T "AI 问答"}}</a>{{end}}

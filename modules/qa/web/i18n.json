@@ -271,21 +271,21 @@
     "id": "Sumber",
     "ar": "المصادر"
   },
-  "打开后访客可以在文档页右下角和独立问答页提问。": {
-    "zh-Hant": "開啟後訪客可以在文件頁右下角和獨立問答頁提問。",
-    "en": "When on, visitors can ask from the bottom-right of document pages and on the Q&A page.",
-    "ja": "オンにすると、訪問者はドキュメントページ右下と Q&A ページで質問できます。",
-    "ko": "켜면 방문자가 문서 페이지 오른쪽 아래와 별도 Q&A 페이지에서 질문할 수 있습니다.",
-    "fr": "Activé, les visiteurs peuvent poser des questions en bas à droite des pages et sur la page Q&R.",
-    "de": "Wenn aktiv, können Besucher unten rechts auf Dokumentseiten und auf der Q&A-Seite fragen.",
-    "es": "Si se activa, los visitantes pueden preguntar desde la esquina inferior derecha y en la página de preguntas.",
-    "pt": "Ativado, os visitantes podem perguntar no canto inferior direito e na página de perguntas.",
-    "ru": "Если включено, посетители могут задавать вопросы в правом нижнем углу страниц и на странице вопросов.",
-    "it": "Se attivo, i visitatori possono chiedere in basso a destra delle pagine e nella pagina domande.",
-    "vi": "Khi bật, khách có thể hỏi ở góc dưới bên phải trang tài liệu và trên trang hỏi đáp riêng.",
-    "th": "เมื่อเปิด ผู้เยี่ยมชมถามได้ที่มุมขวาล่างของหน้าเอกสารและหน้าถามตอบ",
-    "id": "Jika aktif, pengunjung dapat bertanya di kanan bawah halaman dokumen dan di halaman Tanya Jawab.",
-    "ar": "عند التشغيل يمكن للزوار السؤال من أسفل يمين صفحات المستندات ومن صفحة الأسئلة."
+  "关闭后，访客直接进入首篇已发布文档，问答入口隐藏，推荐问题暂停更新。": {
+    "zh-Hant": "關閉後，訪客會直接進入首篇已發布文件，問答入口會隱藏，推薦問題會暫停更新。",
+    "en": "When off, visitors go straight to the first published document. Q&A links are hidden and suggested questions stop updating.",
+    "ja": "オフにすると、最初の公開文書が直接開きます。Q&A へのリンクは非表示になり、おすすめの質問の更新も停止します。",
+    "ko": "끄면 방문자에게 첫 번째 공개 문서가 바로 열립니다. Q&A 링크가 숨겨지고 추천 질문 업데이트가 중지됩니다.",
+    "fr": "Si cette option est désactivée, le premier document publié s’ouvre directement. Les liens vers les questions-réponses sont masqués et les suggestions ne sont plus actualisées.",
+    "de": "Wenn ausgeschaltet, öffnet sich direkt das erste veröffentlichte Dokument. Links zur Fragefunktion werden ausgeblendet und Fragevorschläge nicht mehr aktualisiert.",
+    "es": "Al desactivar esta opción, se abre el primer documento publicado, se ocultan los enlaces de preguntas y respuestas y se pausan las sugerencias.",
+    "pt": "Ao desativar, o primeiro documento publicado abre diretamente, os links de perguntas e respostas ficam ocultos e as sugestões deixam de ser atualizadas.",
+    "ru": "При отключении сразу открывается первый опубликованный документ. Ссылки на вопросы и ответы скрываются, а обновление рекомендуемых вопросов приостанавливается.",
+    "it": "Se disattivata, si apre subito il primo documento pubblicato. I link alle domande e risposte sono nascosti e le domande suggerite non vengono aggiornate.",
+    "vi": "Khi tắt, khách truy cập sẽ mở ngay tài liệu đầu tiên đã xuất bản. Liên kết hỏi đáp bị ẩn và câu hỏi gợi ý ngừng cập nhật.",
+    "th": "เมื่อปิด ผู้เข้าชมจะเห็นเอกสารแรกที่เผยแพร่ทันที ระบบจะซ่อนทางเข้าถามตอบและหยุดอัปเดตคำถามแนะนำ",
+    "id": "Jika dinonaktifkan, pengunjung langsung membuka dokumen pertama yang diterbitkan. Tautan tanya jawab disembunyikan dan pembaruan saran pertanyaan dijeda.",
+    "ar": "عند التعطيل، ينتقل الزوار مباشرة إلى أول مستند منشور وتختفي روابط الأسئلة والأجوبة ويتوقف تحديث الأسئلة المقترحة."
   },
   "拒答": {
     "zh-Hant": "拒答",
@@ -1678,5 +1678,21 @@
     "th": "อัปเดตลำดับแล้ว",
     "id": "Urutan diperbarui",
     "ar": "تم تحديث الترتيب"
+  },
+  "生成了 {0} 个问题": {
+    "zh-Hant": "已產生 {0} 個問題",
+    "en": "Questions generated: {0}",
+    "ja": "質問を {0} 件生成しました",
+    "ko": "질문 {0}개 생성됨",
+    "fr": "Questions générées : {0}",
+    "de": "Erstellte Fragen: {0}",
+    "es": "Preguntas generadas: {0}",
+    "pt": "Perguntas geradas: {0}",
+    "ru": "Создано вопросов: {0}",
+    "it": "Domande generate: {0}",
+    "vi": "Số câu hỏi đã tạo: {0}",
+    "th": "สร้างคำถามแล้ว {0} ข้อ",
+    "id": "Pertanyaan yang dibuat: {0}",
+    "ar": "عدد الأسئلة التي تم إنشاؤها: {0}"
   }
 }

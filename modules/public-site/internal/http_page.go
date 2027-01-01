@@ -29,7 +29,7 @@ type HandlePageResult struct {
 
 // HandlePage 每次请求都读权威：导航树确认已发布，再取精确发布正文渲染成完整 HTML。
 func HandlePage(ctx context.Context, op platform.OperationContext, in HandlePageInput) (_ HandlePageResult, caught error) {
-	// /语言/docs 是给自定义首页按钮用的固定入口：打开第一篇已发布文档（站内没有叫 docs 的文档时）。
+	// 站内没有名为 docs 的文档时，/语言/docs 直达首篇已发布文档。
 	if in.Slug == "docs" {
 		if location, ok := firstDocument(ctx, op, in.Locale, in.DataEpoch); ok {
 			return HandlePageResult{Status: http.StatusFound, Location: location}, nil
@@ -120,11 +120,9 @@ type homeSection struct{ Title, Text, Href string }
 // homeSuggestion 是问答服务每天 03:00 生成的推荐问题；点开后问答页直接展示缓存的回答。
 type homeSuggestion struct{ ID, Question, Source string }
 
-// homeIsDocument 首页是否直接跳到第一篇文档：只有站长明确选了文档入口时才跳；
-// 默认首页总是「坚守传统 / 拥抱 AI」两块，没开问答时 AI 那块提示未开启。
-// 跳转时文档页不再显示指回首页的链接，免得点了又回到同一篇。
-func homeIsDocument(meta siteMeta, _ bool) bool {
-	return meta.Home.PageMode == "document"
+// 公开问答不可用时，所有入口模式都直接进入文档，页脚和面包屑也不再链接回首页。
+func homeIsDocument(meta siteMeta, aiEnabled bool) bool {
+	return !aiEnabled || meta.Home.PageMode == "document"
 }
 
 // HandleHome 按站点入口偏好与主题版式呈现首页或首篇文档。
@@ -137,12 +135,9 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	}
 	meta := loadSiteMeta(ctx)
 	aiEnabled := qaAvailable(ctx, op)
-	// 站长上传了自定义首页时整页换成它；按钮跳到哪里由站长自己写（/语言/docs、/语言/ask）。
-	if custom, ok := readCustomHome(ctx); ok {
-		return HandleHomeResult{Status: http.StatusOK, HTML: customHomePage(meta.Name, in.Locale, custom)}, nil
-	}
 	landing := meta.Home.PageMode == "landing" || meta.Home.PageLayout != "" || meta.Theme.Home != nil
-	if len(nodes) > 0 && homeIsDocument(meta, aiEnabled) {
+	direct := homeIsDocument(meta, aiEnabled)
+	if direct && len(nodes) > 0 {
 		return HandleHomeResult{Status: http.StatusFound, Location: nodes[0].CanonicalPath}, nil
 	}
 	homeBase, _ := siteForSEO(ctx)
@@ -166,7 +161,8 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	if aiEnabled {
 		input.AskURL = "/" + in.Locale + "/ask"
 	}
-	if meta.Home.PageMode == "document" {
+	if direct {
+		input.HomeIsDocument = true
 		input.Title = uiText(in.Locale, input.UIStrings, "文档")
 		input.SafeHTML = "<p>" + html.EscapeString(uiText(in.Locale, input.UIStrings, "还没有已发布文档。")) + "</p>"
 		page, err := ComposeHTML(ctx, op, input)
@@ -221,45 +217,6 @@ func HandleHome(ctx context.Context, op platform.OperationContext, in HandleHome
 	})
 	rendered := try.Value(render("home", page))
 	return HandleHomeResult{Status: 200, HTML: rendered}, nil
-}
-
-type customHome struct {
-	HTML   string `json:"html"`
-	SHA256 string `json:"sha256"`
-}
-
-// readCustomHome 向 site-config 读取站长上传的首页；读不到或没有上传时用默认首页。
-func readCustomHome(ctx context.Context) (customHome, bool) {
-	directory, err := directoryFrom(ctx)
-	if err != nil || directory.SiteConfig == nil {
-		return customHome{}, false
-	}
-	raw, err := directory.SiteConfig.ReadPublicCustomHome(ctx)
-	if err != nil {
-		return customHome{}, false
-	}
-	var result struct {
-		CustomHome *customHome `json:"customHome"`
-	}
-	if json.Unmarshal(raw, &result) != nil || result.CustomHome == nil || result.CustomHome.HTML == "" {
-		return customHome{}, false
-	}
-	return *result.CustomHome, true
-}
-
-// customHomePage 把站长的 HTML 放进隔离框：sandbox 不给同源权限，页面读不到本站 Cookie 和后台；
-// 页里的链接点开后在整页打开（allow-top-navigation-by-user-activation），相对地址按本站语言根目录解析。
-func customHomePage(siteName, locale string, custom customHome) string {
-	base := "<base href=\"/" + url.PathEscape(locale) + "/\" target=\"_top\">"
-	doc := custom.HTML
-	if index := strings.Index(strings.ToLower(doc), "<head>"); index >= 0 {
-		doc = doc[:index+6] + base + doc[index+6:]
-	} else {
-		doc = base + doc
-	}
-	return "<!doctype html><html lang=\"" + html.EscapeString(locale) + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + html.EscapeString(siteName) + "</title>" +
-		"<style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0}</style></head><body>" +
-		"<iframe title=\"" + html.EscapeString(siteName) + "\" sandbox=\"allow-scripts allow-popups allow-forms allow-top-navigation-by-user-activation\" srcdoc=\"" + html.EscapeString(doc) + "\"></iframe></body></html>"
 }
 
 // firstDocument 是本语言公开目录里的第一篇文档；没有叫 docs 的文档时 /语言/docs 跳到这里。

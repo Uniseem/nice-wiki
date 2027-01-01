@@ -77,6 +77,10 @@ func CreateConversation(ctx context.Context, op platform.OperationContext, input
 		return finish()
 	}
 	policy := try.Value(qaruntime.ReadPolicy(tx))
+	if !policy.Enabled {
+		tx.Close()
+		return reject(platform.NewError(platform.CodeForbidden, false, "公开问答尚未开启"))
+	}
 	retention := time.Duration(policy.RecordRetentionDays) * 24 * time.Hour
 	result.Conversation = gen.Conversation{ConversationId: platform.NewIdentifier(), VisitorSubject: op.Actor.SubjectID, Language: tag.String(), State: gen.ConversationState("active"), Version: 1, HistoryGeneration: 0, ExpiresAt: time.Now().Add(retention).UTC()}
 	try.Map(platform.Exec(tx.Context, tx.Tx, `INSERT INTO conversations(conversation_id,site_id,data_epoch,visitor_subject,language,state,version,history_generation,expires_at) VALUES(?,?,?,?,?,'active',1,0,?)`, result.Conversation.ConversationId, op.Actor.SiteID, op.DataEpoch, op.Actor.SubjectID, result.Conversation.Language, result.Conversation.ExpiresAt.UTC().Format(time.RFC3339Nano)), qaruntime.StorageError)

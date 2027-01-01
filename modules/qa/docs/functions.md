@@ -1069,11 +1069,12 @@ func CreateConversation(ctx context.Context, op OperationContext, input CreateCo
 
 **步骤**
 
-1. 仅portal委托的原伪名访客创建；免费qa.conversation元数据绑定原RootOperationID、subject、site/epoch且token为空
-2. 首次创建由ValidateAdmission消费并verify已消费的免费元数据；免费消费后仍无模型token，不调用模型
-3. 事务生成会话ID、按当前问答策略recordRetentionDays计算的过期时间与同visitor/key原回执，不保存IP
-4. 本地提交或原回执读取结束后，按原root/owner/site/epoch调用guard releaseAdmission空RequestBody释放占位；重放幂等补释放，不占首问并发位
-5. 释放未知或Released=false返回依赖失败但保留原会话和回执；同输入重试不再次消费或创建
+1. 公开问答关闭时禁止新建访客会话，释放本次准入占位
+2. 仅portal委托的原伪名访客创建；免费qa.conversation元数据绑定原RootOperationID、subject、site/epoch且token为空
+3. 首次创建由ValidateAdmission消费并verify已消费的免费元数据；免费消费后仍无模型token，不调用模型
+4. 事务生成会话ID、按当前问答策略recordRetentionDays计算的过期时间与同visitor/key原回执，不保存IP
+5. 本地提交或原回执读取结束后，按原root/owner/site/epoch调用guard releaseAdmission空RequestBody释放占位；重放幂等补释放，不占首问并发位
+6. 释放未知或Released=false返回依赖失败但保留原会话和回执；同输入重试不再次消费或创建
 
 **错误**
 
@@ -4090,8 +4091,9 @@ func ListPublicSuggestions(ctx context.Context, op OperationContext, input ListP
 
 **步骤**
 
-1. 只返回回答已缓存的问题
-2. 不调用模型
+1. 公开问答关闭时返回空列表
+2. 只返回回答已缓存的问题
+3. 不调用模型
 
 **错误**
 
@@ -4190,11 +4192,12 @@ func (r *Runner) Tick(ctx context.Context, op OperationContext) error
 
 **步骤**
 
-1. 按服务器本地时区判断是否到更新时间
-2. 模型按全站概括和已发布文档标题出题，替换未置顶的问题
-3. 跳过 30 天内删除过的问题
-4. 逐个用只读 Agent 生成回答、校验引用后缓存
-5. 费用按后台任务类别计
+1. 公开问答关闭时跳过本轮推荐问题及回答生成和翻译
+2. 按服务器本地时区判断是否到更新时间
+3. 模型按全站概括和已发布文档标题出题，替换未置顶的问题
+4. 跳过 30 天内删除过的问题
+5. 逐个用只读 Agent 生成回答、校验引用后缓存
+6. 费用按后台任务类别计
 
 **错误**
 

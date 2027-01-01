@@ -1,6 +1,6 @@
 import {
-  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Menu, MenuButton, MenuItemLink, MenuItemRadio, MenuList, MenuPopover, MenuTrigger,
-  Text, Tooltip, makeStyles, tokens,
+  Button, Menu, MenuButton, MenuItemLink, MenuItemRadio, MenuList, MenuPopover, MenuTrigger,
+  Tooltip, makeStyles, tokens,
 } from '@fluentui/react-components';
 import {
   ChatRegular as Chat, CodeRegular as Code, DesktopRegular as Display, LocalLanguageRegular as Globe, NavigationRegular as Hamburger, OpenRegular as External,
@@ -11,9 +11,9 @@ import { useTheme } from '@ui/theme-store';
 import { rememberLanguage } from './enhance';
 import type { DocConfig } from './doc-chrome';
 
-export type Language = { tag: string; href: string; label: string; current: boolean; prompt?: Record<string, string> };
+export type Language = { tag: string; href: string; label: string; current: boolean };
 export type HeaderLink = { text: string; url: string; icon?: string; newTab?: boolean | null };
-export type SiteInfo = { name: string; homeUrl: string; logoUrl?: string; markLetter?: string; links?: HeaderLink[] | null; homeIsDocument?: boolean };
+export type SiteInfo = { name: string; homeUrl: string; logoUrl?: string; links?: HeaderLink[] | null; homeIsDocument?: boolean };
 export type Config = {
   welcome?: import('../../../qa/web/src/island/QaChat').QaWelcome; kind: string; locale: string; documentId: string; aiEnabled: boolean; indexingEnabled?: boolean;
   askUrl: string; languages: Language[] | null; ui: Record<string, string>; colorScheme?: string; forcedScheme?: string; site?: SiteInfo; doc?: DocConfig;
@@ -127,30 +127,5 @@ function ThemeSwitch({ t, defaultScheme }: { t: Translate; defaultScheme: string
         </MenuList>
       </MenuPopover>
     </Menu>
-  );
-}
-
-// 决策模型给出的语言建议：居中弹窗，用建议语言和当前语言各写一遍，选“切换”或“保持”都会记住。
-export function LanguageSuggestion({ config, t, target, onClose }: { config: Config; t: Translate; target: Language; onClose: () => void }) {
-  const tt = (key: string) => target.prompt?.[key] ?? key;
-  const current = (config.languages ?? []).find((language) => language.current);
-  const stay = () => { if (current) rememberLanguage(current.tag); onClose(); };
-  const go = () => { rememberLanguage(target.tag); location.href = target.href; };
-  return (
-    <Dialog open onOpenChange={(_, data) => { if (!data.open) stay(); }}>
-      <DialogSurface style={{ width: 'min(24rem, 92vw)' }}>
-        <DialogBody>
-          <DialogTitle><span lang={target.tag}>{nativeName(target)}</span></DialogTitle>
-          <DialogContent>
-            <Text block lang={target.tag}>{tt('要切换到这种语言阅读吗？')}</Text>
-            <Text block>{t('要切换到这种语言阅读吗？')}</Text>
-          </DialogContent>
-          <DialogActions>
-            <Button appearance="secondary" onClick={stay}>{`${t('保持当前语言')} / ${tt('保持当前语言')}`}</Button>
-            <Button appearance="primary" onClick={go}>{`${tt('切换')} / ${t('切换')}`}</Button>
-          </DialogActions>
-        </DialogBody>
-      </DialogSurface>
-    </Dialog>
   );
 }

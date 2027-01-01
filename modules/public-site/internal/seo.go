@@ -293,8 +293,18 @@ func SelectLocale(ctx context.Context, op platform.OperationContext, in SelectLo
 		}
 	}
 	if wanted, _, err := language.ParseAcceptLanguage(in.AcceptLanguage); err == nil && len(wanted) > 0 && len(tags) > 0 {
-		if _, index, confidence := language.NewMatcher(tags).Match(wanted...); confidence != language.No {
-			return SelectLocaleResult{originals[index], true}, nil
+		// 按浏览器的优先级逐项匹配，避免低优先级的精确标签抢在地区变体前面。
+		matcher := language.NewMatcher(tags)
+		for _, preferred := range wanted {
+			if preferred == language.Und {
+				continue
+			}
+			base, _ := preferred.Base()
+			_, index, confidence := matcher.Match(preferred)
+			selectedBase, _ := tags[index].Base()
+			if confidence != language.No && base == selectedBase {
+				return SelectLocaleResult{originals[index], true}, nil
+			}
 		}
 	}
 	if selected, ok := available[strings.ToLower(in.Fallback)]; ok {

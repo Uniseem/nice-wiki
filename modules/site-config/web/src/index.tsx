@@ -1,10 +1,9 @@
 import { newKey as newId } from '@ui/key';
-import { Card as FluentCard, CardHeader } from '@fluentui/react-components';
 import { Button, HStack, Text, Token, VStack } from '@ui/kit';
 import { ArrowDownRegular as ArrowDown, ArrowUpRegular as ArrowUp, ImageRegular as Picture, AddRegular as Plus, DeleteRegular as TrashBin } from '@fluentui/react-icons';
 import { LogoGithub } from '@ui/kit/logos';
 import {
-  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, Notice, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
+  api, assetURL, ColorInput, Details, ErrorBlock, FileButton, findSiteLanguage, FormGrid, FormSaveBar, LoadingBlock, NumberInput, PageHeader, PageTabs, Panel, RadioInput, SelectInput, SwitchInput,
   TextInput, uploadImage, useAction, useLoad, usePageTab, useUnsavedChanges, type AssetRef, t,
 } from '@ui';
 import { useState, type ReactNode } from 'react';
@@ -39,7 +38,7 @@ export default function SitePage() {
           { id: 'basic', label: t('基本信息'), content: <BasicTab config={c} onSaved={config.setData} /> },
           { id: 'brand', label: t('品牌'), content: <BrandTab config={c} onSaved={config.setData} /> },
           { id: 'menu', label: t('菜单栏'), content: <MenuTab config={c} onSaved={config.setData} /> },
-          { id: 'home', label: t('首页'), content: <VStack gap={6}><CustomHomePanel /><HomeTab config={c} onSaved={config.setData} /></VStack> },
+          { id: 'home', label: t('首页'), content: <HomeTab config={c} onSaved={config.setData} /> },
           { id: 'banner', label: t('公告横幅'), content: <BannerTab config={c} onSaved={config.setData} /> },
           { id: 'footer', label: t('页脚'), content: <FooterTab config={c} onSaved={config.setData} /> },
         ]} />
@@ -50,81 +49,14 @@ export default function SitePage() {
 
 type TabProps = { config: Config; onSaved: (config: Config) => void };
 
-type CustomHome = { uploaded: boolean; fileName: string; byteSize: number; sha256: string; uploadedAt: string | null; linksDocs: boolean; linksAsk: boolean; fallback: boolean };
-
-// 首页来源：默认首页（「坚守传统」进文档、「拥抱 AI」进问答），或站长上传自己做的 HTML。
-// 自定义页面里的按钮由站长自己写，链接到 /docs 和 /ask 即可；公开站在隔离框里显示它，不在本站源下运行。
-function CustomHomePanel() {
-  const current = useLoad((signal) => api<{ customHome: CustomHome }>('/v1/home/custom', { signal }).then((result) => result.customHome), []);
-  const { busy, run } = useAction();
-  const [source, setSource] = useState<'default' | 'custom' | null>(null);
-  const home = current.data;
-  const mode = source ?? (home?.uploaded ? 'custom' : 'default');
-  const save = (body: { fileName: string; html?: string; fallback: boolean }, done: string) => run(async () => {
-    const result = await api<{ customHome: CustomHome }>('/v1/home/custom', { method: 'PUT', body });
-    current.setData(result.customHome);
-  }, done);
-  const upload = (file: File) => void file.text().then((html) => save({ fileName: file.name, html, fallback: home?.fallback ?? true }, t('自定义首页已发布')));
-  if (current.error && !home) return <ErrorBlock error={current.error} onRetry={current.reload} />;
-  if (!home) return <LoadingBlock lines={3} />;
-  const option = (value: 'default' | 'custom', title: string, description: string) => (
-    <FluentCard role="radio" aria-checked={mode === value} selected={mode === value} appearance="outline" className="min-w-0 flex-1"
-      onSelectionChange={() => {
-        setSource(value);
-        if (value === 'default' && home.uploaded) void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'));
-      }}>
-      <CardHeader header={<Text weight="semibold">{title}</Text>} description={<Text type="supporting" color="secondary">{description}</Text>} />
-    </FluentCard>
-  );
-  return (
-    <Panel title={t('首页来源')}>
-      <HStack gap={3} wrap="wrap">
-        {option('default', t('默认首页'), t('两块入口：「坚守传统」进文档，「拥抱 AI」进问答。'))}
-        {option('custom', t('自定义 HTML'), t('上传你自己做的页面，按钮跳到哪里由你决定。'))}
-      </HStack>
-      {mode === 'custom' && <VStack gap={4}>
-        {home.uploaded ? (
-          <HStack gap={3} align="center" className="rounded-[var(--nw-radius-control)] border border-border bg-surface-secondary px-4 py-3">
-            <VStack gap={0.5} className="min-w-0 flex-1">
-              <Text weight="semibold">{home.fileName}</Text>
-              <Text type="supporting" color="secondary">{`${Math.max(1, Math.round(home.byteSize / 1024))} KB`}{home.uploadedAt ? ` · ${new Date(home.uploadedAt).toLocaleString()}` : ''}</Text>
-            </VStack>
-            <FileButton accept=".html,.htm,text/html" isPending={busy} onFile={upload}>{t('替换')}</FileButton>
-            <Button label={t('预览')} variant="ghost" href="/" target="_blank" rel="noopener" />
-            <Button label={t('删除')} variant="ghost" isDisabled={busy} onClick={() => void save({ fileName: '', html: '', fallback: home.fallback }, t('已改回默认首页'))} />
-          </HStack>
-        ) : (
-          <VStack gap={2} align="start">
-            <FileButton accept=".html,.htm,text/html" isPending={busy} onFile={upload} variant="primary">{t('上传 HTML 文件')}</FileButton>
-            <Text type="supporting" color="secondary">{t('单个 .html 文件，最大 2 MB；图片和样式请用完整网址引用。')}</Text>
-          </VStack>
-        )}
-        <VStack gap={2}>
-          <Text weight="semibold">{t('入口按钮检查')}</Text>
-          <Text type="supporting" color="secondary">{t('页面里的按钮由你自己写，链接到下面两个地址即可。')}</Text>
-          <Details items={[
-            [t('传统文档'), <HStack key="docs" gap={2} align="center"><code className="rounded bg-surface-tertiary px-1.5 py-0.5 text-xs">/docs</code>{home.uploaded && <Token label={home.linksDocs ? t('已找到链接') : t('未找到链接')} color={home.linksDocs ? 'green' : 'yellow'} />}</HStack>],
-            [t('AI 问答'), <HStack key="ask" gap={2} align="center"><code className="rounded bg-surface-tertiary px-1.5 py-0.5 text-xs">/ask</code>{home.uploaded && <Token label={home.linksAsk ? t('已找到链接') : t('未找到链接')} color={home.linksAsk ? 'green' : 'yellow'} />}</HStack>],
-          ]} />
-          {home.uploaded && (!home.linksDocs || !home.linksAsk) && <Notice status="warning">{t('页面里缺少指向 /docs 或 /ask 的链接，访客可能进不了对应入口。可以照样发布。')}</Notice>}
-        </VStack>
-        {home.uploaded && <SwitchInput label={t('文件丢失或打不开时，自动回退到默认首页')} isSelected={home.fallback} isDisabled={busy}
-          onChange={() => void save({ fileName: home.fileName, fallback: !home.fallback }, t('已保存'))} />}
-      </VStack>}
-    </Panel>
-  );
-}
-
-
 const basicFields = (config: Config) => ({
   name: config.name, themeColor: config.themeColor, titleTemplate: config.titleTemplate, publicBaseURL: config.publicBaseURL,
   description: config.description, indexingEnabled: config.indexingEnabled,
 });
 
-// “自动”显示默认首页（坚守传统 / 拥抱 AI 两块）；只有选“文档”时才直接打开第一篇文档。
 const homeModeHint: Record<string, string> = {
-  auto: t('显示默认首页：「坚守传统」与「拥抱 AI」两块入口；选了首页版式时用版式。'),
-  landing: t('总是先显示下面的首页主视觉。'),
+  auto: t('问答可用时显示首页，否则直接打开首篇文档。'),
+  landing: t('问答可用时显示下方的首页主视觉，否则直接打开首篇文档。'),
   document: t('访客打开站点直接看到第一篇文档。'),
 };
 

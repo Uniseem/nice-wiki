@@ -1510,6 +1510,14 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 当前语言下没有名为 docs 的文档时，/docs 临时跳转到第一篇已发布文档 */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 已完成当前权威检查且ETag一致，无body */
             304: {
                 headers: {

@@ -401,11 +401,6 @@ func (c *SiteConfigClient) ReadPublicAppearance(ctx context.Context) (json.RawMe
 	return c.client.JSON(ctx, http.MethodGet, "/v1/appearance/public", nil, "")
 }
 
-// ReadPublicCustomHome GET /v1/home/custom/public（site-config:readPublicCustomHome）。
-func (c *SiteConfigClient) ReadPublicCustomHome(ctx context.Context) (json.RawMessage, error) {
-	return c.client.JSON(ctx, http.MethodGet, "/v1/home/custom/public", nil, "")
-}
-
 // ReadPublicHome GET /v1/home/public（site-config:readPublicHome）。
 func (c *SiteConfigClient) ReadPublicHome(ctx context.Context, queries ...url.Values) (json.RawMessage, error) {
 	query := Query(queries)

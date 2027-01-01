@@ -7,9 +7,9 @@ type Brand = { name: string; logo?: Asset | null; themeColor?: string };
 
 // 页头、后台和 favicon 共用平台的书页标志；只替换站点主题色。
 const markURL = (color: string) => `data:image/svg+xml,${encodeURIComponent(markSVG.replaceAll('currentColor', color))}`;
-const validColor = (color?: string) => (color && /^#[0-9A-Fa-f]{6}$/.test(color) ? color : '#171717');
+const validColor = (color?: string) => (color && /^#[0-9A-Fa-f]{6}$/.test(color) ? color : '#2563EB');
 
-// 站名、标志和主题色取自公开首页配置（匿名可读），登录页和后台侧栏共用；站点还没初始化时退回 nice-wiki。
+// 站名、标志和主题色取自公开首页配置（匿名可读），登录页和后台侧栏共用；站点还没初始化时使用 Fluent Wiki。
 // 后台标签页的图标跟站点一致：上传了图标就用它，否则用按主题色着色的默认标志。
 export function useSiteBrand(): Brand {
   const [brand, setBrand] = useState<Brand>({ name: '' });
@@ -26,7 +26,7 @@ export function useSiteBrand(): Brand {
         }
         link.href = branding.favicon ? assetURL(branding.favicon) : markURL(validColor(branding.themeColor));
       })
-      .catch(() => setBrand({ name: '', themeColor: '#171717' }));
+      .catch(() => setBrand({ name: '', themeColor: '#2563EB' }));
   }, []);
   return brand;
 }

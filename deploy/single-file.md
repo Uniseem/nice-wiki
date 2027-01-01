@@ -1,5 +1,7 @@
 # 单文件部署与发布
 
+[Linux 安装](https://fluent.anylocate.cc/zh-Hans/deployment/linux) · [macOS 安装](https://fluent.anylocate.cc/zh-Hans/deployment/macos) · [长期运行与维护](https://fluent.anylocate.cc/zh-Hans/deployment/production-ops)
+
 ## 安装
 
 从 [GitHub Releases](https://github.com/Uniseem/nice-wiki/releases/latest) 下载匹配系统和架构的 `nice-wiki-<版本>-<系统>-<架构>` 及 `SHA256SUMS`。发布目标为 Linux x86-64（`linux-amd64`）、Linux ARM64（`linux-arm64`）、Apple 芯片 Mac（`darwin-arm64`）和 Intel Mac（`darwin-amd64`）。也可以使用 [Docker 和 Docker Compose](docker.md)。AI 问答需要内核开启 Landlock（5.13 起，Debian 12+、Ubuntu 22.04+ 默认开启），问答进程靠它限制为只读文档目录，内核不支持时问答会失败，其余功能不受影响。
@@ -7,7 +9,7 @@
 以 Linux amd64 为例，先核对摘要，再启动。将示例版本号换成实际下载的版本。
 
 ```sh
-artifact=nice-wiki-v2.0.0-linux-amd64
+artifact=nice-wiki-v2.0.1-linux-amd64
 grep "  ${artifact}$" SHA256SUMS | sha256sum -c -
 chmod +x "./$artifact"
 "./$artifact" --listen 127.0.0.1:8080 --data-dir ./nice-wiki-data
@@ -65,7 +67,7 @@ systemctl start nice-wiki
 
 ## 选择超级管理员恢复模式
 
-v2.0.0 支持下文的一次性文件。模式开关和环境变量需要包含此功能的程序。使用当前源码时先运行 `make single`，在 `./bin/nice-wiki --help` 中确认有 `-admin-mode`。容器用户参阅 [Docker 部署](docker.md#超级管理员密码恢复)。
+v2.0.0 和 v2.0.1 支持下文的一次性文件。模式开关和环境变量需要包含此功能的程序。使用当前源码时先运行 `make single`，在 `./bin/nice-wiki --help` 中确认有 `-admin-mode`。容器用户参阅 [Docker 部署](docker.md#超级管理员密码恢复)。
 
 - **便捷模式**为默认选项，无需配置。也可显式指定 `--admin-mode standard`。忘记密码时可用一次性文件或部署环境变量恢复。
 - **严格模式**可在启动命令中加 `--admin-mode strict`，或向运行进程传入 `NW_ADMIN_MODE=strict`。使用上面的 systemd 服务时，在 `[Service]` 下加入 `Environment=NW_ADMIN_MODE=strict`，执行 `sudo systemctl daemon-reload && sudo systemctl restart nice-wiki`。
@@ -76,7 +78,7 @@ v2.0.0 支持下文的一次性文件。模式开关和环境变量需要包含�
 
 ## 忘记超级管理员密码
 
-以下操作适用于便捷模式或 v2.0.0。子账号请联系超级管理员在后台重置。恢复超管密码会注销该账号的全部会话，并使原 MCP 令牌失效。
+以下操作适用于便捷模式、v2.0.0 或 v2.0.1。子账号请联系超级管理员在后台重置。恢复超管密码会注销该账号的全部会话，并使原 MCP 令牌失效。
 
 服务运行时，在 Bash 中执行以下命令。示例沿用上面的服务用户和目录。输入全新的 8 到 256 位临时密码，屏幕不回显。文件权限为 `0600`，已有文件不会被覆盖。
 

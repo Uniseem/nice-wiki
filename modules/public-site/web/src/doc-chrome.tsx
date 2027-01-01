@@ -3,10 +3,9 @@ import {
   Caption1, Card, CardHeader, Link, MessageBar, MessageBarActions, MessageBarBody, Tree, TreeItem, TreeItemLayout,
   makeStyles, mergeClasses, tokens, type TreeOpenChangeData,
 } from '@fluentui/react-components';
-import { ArrowLeftRegular, ArrowRightRegular, CopyRegular, DismissRegular, DocumentRegular, EditRegular, GlobeRegular } from '@fluentui/react-icons';
+import { ArrowLeftRegular, ArrowRightRegular, CopyRegular, DismissRegular, DocumentRegular, EditRegular } from '@fluentui/react-icons';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { rememberLanguage } from './enhance';
-import type { Language, Translate } from './islands';
+import type { Translate } from './islands';
 
 // 文档页的框架部件全部用 Fluent 2 原生组件：文档树（Tree）、面包屑（Breadcrumb）、上一篇 / 下一篇（Card）、
 // 页面工具（Button）、本页目录（Link 列表 / 窄屏 Accordion）、公告与提示（MessageBar）。
@@ -324,25 +323,6 @@ export function Announcement({ data, t }: { data: AnnouncementData; t: Translate
         <Button appearance="transparent" size="small" icon={<DismissRegular />} aria-label={t('关闭')} onClick={() => {
           setClosed(true);
           try { localStorage.setItem(`announcement:${data.id}`, 'closed'); } catch { /* 隐私模式 */ }
-        }} />
-      } />
-    </MessageBar>
-  );
-}
-
-// 规则给出的语言建议：页首一条可关闭的提示，绝不自动跳转。语言名用目标语言自己的写法。
-export function LanguageHint({ target, t, onClose }: { target: Language; t: Translate; onClose: () => void }) {
-  let name = target.label;
-  try { name = new Intl.DisplayNames([target.tag], { type: 'language' }).of(target.tag) ?? name; } catch { /* 用服务端名字 */ }
-  return (
-    <MessageBar intent="info" shape="square" layout="singleline" icon={<GlobeRegular />}>
-      <MessageBarBody>
-        <Link href={target.href} lang={target.tag} onClick={() => rememberLanguage(target.tag)}>{name} →</Link>
-      </MessageBarBody>
-      <MessageBarActions containerAction={
-        <Button appearance="transparent" size="small" icon={<DismissRegular />} aria-label={t('关闭')} onClick={() => {
-          try { sessionStorage.setItem('nw-lang-hint', '1'); } catch { /* 隐私模式 */ }
-          onClose();
         }} />
       } />
     </MessageBar>

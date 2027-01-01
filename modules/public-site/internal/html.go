@@ -71,17 +71,14 @@ type ComposeHTMLInput struct {
 }
 type LanguageLink struct {
 	Tag, Href string
-	// Prompt 是语言建议弹窗在这种语言下的写法（key 为中文原文）；当前语言不带。
-	Prompt map[string]string
 }
 type ComposeHTMLResult struct{ HTML string }
 
 type languageItem struct {
-	Tag     string            `json:"tag"`
-	Href    string            `json:"href"`
-	Label   string            `json:"label"`
-	Current bool              `json:"current"`
-	Prompt  map[string]string `json:"prompt,omitempty"`
+	Tag     string `json:"tag"`
+	Href    string `json:"href"`
+	Label   string `json:"label"`
+	Current bool   `json:"current"`
 }
 
 // shell 是所有公开页共用的外壳数据；T 把中文界面文字换成当前语言。
@@ -90,8 +87,7 @@ type shell struct {
 	Head, ExtraHead, Announcement, Footer         template.HTML
 	Accent                                        template.CSS
 	Theme                                         siteTheme
-	Mark                                          template.URL
-	MarkLetter                                    string
+	Mark                                          template.HTML
 	SiteName, LogoURL, HomeURL, AskURL, SourceURL string
 	AIEnabled, HasNav, HasFooter, HomeIsDocument  bool
 	HeaderLinks                                   []headerLink
@@ -154,16 +150,13 @@ var islandStrings = []string{"文档", "上一篇", "下一篇", "Markdown 版�
 	"AI 问答", "新对话", "发送", "关闭", "停止", "问问这个站点的文档…", "来源：", "这次没有回答成功（", "），请稍后再试。", "回答连接失败（", "请求失败（", "服务正在更新，请稍后再试。",
 	"人机验证没有完成", "人机验证无法在此浏览器运行", "思考中…", "思考过程", "理解问题", "阅读当前页面", "查找已有回答", "命中缓存", "放大", "还原", "回到最新", "检索相关文档", "整理回答", "当前页面", "有帮助", "没帮助", "感谢反馈", "回答由 AI 生成，可能有误，请以文档原文为准。",
 	"亮 / 暗", "浅色", "深色", "跟随系统", "语言", "文档树", "本页目录", "复制代码", "已复制", "复制失败，请打开 Markdown 版本", "复制为 Markdown", "视频播放器",
-	"要切换到这种语言阅读吗？", "切换", "保持当前语言", "搜索", "搜索文档", "搜索文档…", "没有找到相关文档",
+	"搜索", "搜索文档", "搜索文档…", "没有找到相关文档",
 	"检索全文", "正在检索全文…", "全文检索", "标题匹配", "全文中没有找到相关内容", "全文检索暂时不可用，请稍后再试。", "正文匹配", "正在搜索正文…", "编辑此页", "回到顶部", "复制回答", "复制链接",
 	"展开代码", "收起代码", "提问太频繁，请稍后再试。", "提问人数较多，请稍后再试。", "当前有正在回答的问题，请等它结束或先点停止。", "回答超时了，请缩短问题或稍后再试。", "问题内容不符合要求，请调整后再试。",
 	"有什么想问的？", "回答只依据本站已发布的文档，并附上引用。", "每天 03:00 由 AI 根据文档更新", "参考文献", "查阅文档", "大家常问", "来自", "组织回答",
 	"选一种你习惯的方式开始。", "坚守传统", "按目录读文档，自己找答案", "搜索文档标题和正文", "还没有已发布文档。", "浏览全部文档",
 	"拥抱 AI", "直接提问，回答附上文档出处", "问点什么，比如：怎么部署？", "提问", "每天 03:00 更新", "进入 AI 问答", "回答由 AI 生成，请以原文为准",
 }
-
-// languagePromptKeys 是语言建议弹窗的文字：弹窗同时用当前语言和建议语言各写一遍。
-var languagePromptKeys = []string{"要切换到这种语言阅读吗？", "切换", "保持当前语言"}
 
 func newShell(in ComposeHTMLInput, kind string) shell {
 	s := shell{
@@ -175,11 +168,9 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 	if s.SiteName == "" {
 		s.SiteName = s.T("文档")
 	}
-	s.Mark = template.URL(siteMark(in.ThemeColor))
-	// 没上传标志时，站标是品牌色方块里写站名的第一个字。
-	for _, r := range strings.TrimSpace(s.SiteName) {
-		s.MarkLetter = strings.ToUpper(string(r))
-		break
+	if s.LogoURL == "" {
+		// 只嵌入编译进程序的书页标志，预览页也无需放开 data: 图片。
+		s.Mark = template.HTML(strings.Replace(siteMarkSVG(in.ThemeColor), "<svg ", `<svg width="32" height="32" aria-hidden="true" `, 1))
 	}
 	if s.SourceURL == "" {
 		s.SourceURL = defaultSourceCodeURL
@@ -192,7 +183,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 		if label == "" {
 			label = link.Tag
 		}
-		s.Languages = append(s.Languages, languageItem{Tag: link.Tag, Href: link.Href, Label: label, Current: link.Tag == in.Locale, Prompt: link.Prompt})
+		s.Languages = append(s.Languages, languageItem{Tag: link.Tag, Href: link.Href, Label: label, Current: link.Tag == in.Locale})
 	}
 	ui := make(map[string]string, len(islandStrings))
 	for _, key := range islandStrings {
@@ -201,7 +192,7 @@ func newShell(in ComposeHTMLInput, kind string) shell {
 	config, _ := json.Marshal(map[string]any{
 		"kind": kind, "locale": in.Locale, "documentId": in.DocumentID, "aiEnabled": in.AIEnabled, "indexingEnabled": !in.IndexingDisabled, "askUrl": in.AskURL,
 		"languages": s.Languages, "ui": ui, "colorScheme": in.Theme.ColorScheme, "forcedScheme": in.Theme.Forced,
-		"site": map[string]any{"name": s.SiteName, "homeUrl": s.HomeURL, "logoUrl": s.LogoURL, "markLetter": s.MarkLetter, "links": in.HeaderLinks, "homeIsDocument": in.HomeIsDocument},
+		"site": map[string]any{"name": s.SiteName, "homeUrl": s.HomeURL, "logoUrl": s.LogoURL, "links": in.HeaderLinks, "homeIsDocument": in.HomeIsDocument},
 	})
 	s.Config = string(config)
 	return s
@@ -417,12 +408,16 @@ func safeLink(raw string) bool {
 	return false
 }
 
-// siteMark 按站点主题色生成默认标志的 data URI；主题色无效时用近黑色。
-func siteMark(themeColor string) string {
+// siteMarkSVG 使用校验后的主题色，缺省值与新站点一致。
+func siteMarkSVG(themeColor string) string {
 	if !hexColor.MatchString(themeColor) {
-		themeColor = "#171717"
+		themeColor = "#2563EB"
 	}
-	svg := platform.DefaultSiteMarkSVG(themeColor)
+	return platform.DefaultSiteMarkSVG(themeColor)
+}
+
+func siteMark(themeColor string) string {
+	svg := siteMarkSVG(themeColor)
 	return "data:image/svg+xml," + strings.NewReplacer("#", "%23", "<", "%3C", ">", "%3E").Replace(svg)
 }
 

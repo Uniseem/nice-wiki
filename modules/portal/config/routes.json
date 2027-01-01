@@ -1433,26 +1433,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/home/custom",
-      "owner": "site-config",
-      "operationId": "readCustomHome",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "PUT",
-      "path": "/v1/home/custom",
-      "owner": "site-config",
-      "operationId": "updateCustomHome",
-      "permission": "site.manage",
-      "admission": null,
-      "timeoutMs": null,
-      "streaming": false
-    },
-    {
-      "method": "GET",
       "path": "/v1/home/public",
       "owner": "site-config",
       "operationId": "readPublicHome",

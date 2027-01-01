@@ -7,10 +7,10 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { enhanceBackdrop } from './backdrop';
 import { ContentControls, ToTop } from './content-controls';
-import { Announcement, type AnnouncementData, DocBreadcrumb, DocFooter, DocNotice, DocToc, DocTree, LanguageHint, MobileToc } from './doc-chrome';
-import { enhance, revealCurrent, suggestLanguage } from './enhance';
+import { Announcement, type AnnouncementData, DocBreadcrumb, DocFooter, DocNotice, DocToc, DocTree, MobileToc } from './doc-chrome';
+import { enhance, revealCurrent } from './enhance';
 import { Home } from './home';
-import { HeaderActions, LanguageSuggestion, type Config, type Language } from './islands';
+import { HeaderActions, type Config } from './islands';
 import { startNavigation } from './navigate';
 import './site.css';
 
@@ -72,8 +72,6 @@ function Islands({ initialMounts }: { initialMounts: Mounts }) {
   const [askOpen, setAskOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [navUsed, setNavUsed] = useState(false);
-  const [suggested, setSuggested] = useState<Language | null>(null);
-  const [hint, setHint] = useState<Language | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchUsed, setSearchUsed] = useState(false);
   if (navOpen && !navUsed) setNavUsed(true);
@@ -105,14 +103,6 @@ function Islands({ initialMounts }: { initialMounts: Mounts }) {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // 语言建议：决策模型判断的用居中弹窗，规则判断的用页首提示条。
-  useEffect(() => {
-    void suggestLanguage(initialConfig).then((result) => {
-      if (result?.reason === 'model') setSuggested(result.language);
-      else if (result) setHint(result.language);
-    });
-  }, []);
-
   const onAsk = () => {
     if (mounts.ask) mounts.ask.querySelector<HTMLElement>('[contenteditable="true"], textarea')?.focus();
     else setAskOpen(true);
@@ -126,10 +116,7 @@ function Islands({ initialMounts }: { initialMounts: Mounts }) {
         <HeaderActions config={config} t={t} onAsk={onAsk} onAskIntent={mounts.ask ? undefined : preloadQa} onSearch={openSearch} onSearchIntent={preloadSearch}
           onOpenNav={tree.length ? () => setNavOpen(true) : undefined} onNavIntent={() => { void loadNav(); }} />
       </Portal>
-      <Portal into={mounts.announcement}>
-        {hint && <LanguageHint target={hint} t={t} onClose={() => setHint(null)} />}
-        {config.announcement && <Announcement data={config.announcement} t={t} />}
-      </Portal>
+      {config.announcement && <Portal into={mounts.announcement}><Announcement data={config.announcement} t={t} /></Portal>}
       {tree.length > 0 && <Portal into={mounts.tree}><DocTree nodes={tree} t={t} /></Portal>}
       {doc?.breadcrumbs && <Portal into={mounts.crumbs}><DocBreadcrumb crumbs={doc.breadcrumbs} t={t} /></Portal>}
       {doc?.untranslated && <Portal into={mounts.notice}><DocNotice t={t} /></Portal>}
@@ -143,7 +130,6 @@ function Islands({ initialMounts }: { initialMounts: Mounts }) {
       {navUsed && <Suspense fallback={null}><MobileNav open={navOpen} t={t} tree={tree} onOpenChange={setNavOpen} /></Suspense>}
       {config.aiEnabled && !mounts.ask && config.kind !== 'home' && <QaFloating documentId={config.documentId || undefined} locale={config.locale} open={askOpen} pageTitle={pageTitle(config)} t={t} onOpenChange={setAskOpen} />}
       {config.aiEnabled && <Portal into={mounts.ask}><QaInline locale={config.locale} t={t} welcome={config.welcome} /></Portal>}
-      {suggested && <LanguageSuggestion config={config} t={t} target={suggested} onClose={() => setSuggested(null)} />}
     </>
   );
 }

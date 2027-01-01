@@ -58,7 +58,7 @@ export function setAdminLanguage(tag: string): void {
   location.reload();
 }
 
-// loadAdminLanguage 在渲染后台之前调用一次：用这个浏览器选过的语言，没选过就用站点基准语言，站点还没初始化时用简体中文。
+// loadAdminLanguage 在渲染后台之前调用一次：用这个浏览器选过的语言，没选过就用站点基准语言，站点还没初始化时按浏览器语言显示向导。
 export async function loadAdminLanguage(): Promise<void> {
   let tag = chosenAdminLanguage();
   if (!tag) {
@@ -67,6 +67,13 @@ export async function loadAdminLanguage(): Promise<void> {
       const home = response.ok ? ((await response.json()) as { baseLanguage?: string }) : {};
       if (home.baseLanguage && findSiteLanguage(home.baseLanguage)) tag = home.baseLanguage;
     } catch { /* 站点还没初始化 */ }
+  }
+  if (!tag) {
+    for (const preference of navigator.languages) {
+      const locale = new Intl.Locale(preference);
+      const candidate = locale.language === 'zh' ? 'zh-' + locale.maximize().script : locale.language;
+      if (findSiteLanguage(candidate)) { tag = candidate; break; }
+    }
   }
   current = tag || siteLanguages[0].tag;
   if (current !== 'zh-Hans') {

@@ -707,6 +707,16 @@
           },
           "410": {
             "description": "已删除文档URL；撤回到草稿隐藏存在性返回404"
+          },
+          "302": {
+            "description": "当前语言下没有名为 docs 的文档时，/docs 临时跳转到第一篇已发布文档",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "parameters": [

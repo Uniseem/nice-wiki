@@ -104,6 +104,9 @@ func ListPublicSuggestions(ctx context.Context, op platform.OperationContext, in
 	runtime := try.Value(qaruntime.FromContext(ctx))
 	tx := try.Value(qaruntime.BeginRead(ctx, op))
 	defer tx.Close()
+	if !try.Value(qaruntime.ReadPolicy(tx)).Enabled {
+		return ListPublicSuggestionsResult{Items: []gen.PublicSuggestion{}}, nil
+	}
 	all := try.Value(readAll(tx, op))
 	target := strings.TrimSpace(input.Language)
 	useTranslated := target != "" && runtime.BaseLanguage != "" && !strings.EqualFold(target, runtime.BaseLanguage)
@@ -248,6 +251,13 @@ type Runner struct{ handled int64 }
 func (r *Runner) Tick(ctx context.Context, op platform.OperationContext) (caught error) {
 	defer try.Return(&caught)
 	runtime := try.Value(qaruntime.FromContext(ctx))
+	tx := try.Value(qaruntime.BeginRead(ctx, op))
+	policy, err := qaruntime.ReadPolicy(tx)
+	tx.Close()
+	try.Check(err)
+	if !policy.Enabled {
+		return nil
+	}
 	s := try.Value(readSchedule(ctx, runtime.DB))
 	last, _ := time.Parse(time.RFC3339Nano, s.lastRunAt)
 	due := s.enabled && (s.lastRunAt == "" || !s.nextRun(last).After(time.Now()))

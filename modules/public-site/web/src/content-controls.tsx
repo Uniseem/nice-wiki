@@ -72,7 +72,7 @@ function scan(): Control[] {
       out.push({ kind: 'embed', host: hostFor(button, 'replace', button), src: button.dataset.embed ?? '', title: button.dataset.title ?? '', label: button.textContent ?? '' });
     });
   }
-  // 自定义首页、状态页上的按钮和卡片：服务端输出普通链接，这里换成 Fluent Button / Card。
+  // 主题首页、状态页上的按钮和卡片：服务端输出普通链接，这里换成 Fluent Button / Card。
   document.querySelectorAll<HTMLAnchorElement>('a[data-fl-button]').forEach((link) => {
     out.push({ kind: 'button', host: hostFor(link, 'replace', link), href: link.href, label: link.textContent ?? '', primary: link.dataset.flButton !== 'outline' });
   });

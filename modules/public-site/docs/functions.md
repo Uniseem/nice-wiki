@@ -211,7 +211,7 @@ func HandleAskShell(ctx context.Context, op OperationContext, in HandleAskShellI
 - 授权：permission：anonymous；rule：anonymous
 - 并发：qa拥有会话，不创建第二份会话
 - 幂等：GET幂等
-- 依赖：`public-site.BuildNavigation`、`site-config:readSiteConfig`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`、`qa:listPublicSuggestions`
+- 依赖：`public-site.BuildNavigation`、`site-config:readSiteConfig`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`、`qa:readPublicCapability`、`qa:listPublicSuggestions`
 - 其他依赖说明：浏览器问答岛经portal调用qa公开接口
 
 ## public-site.ResolvePublicMedia
@@ -538,7 +538,7 @@ func HandlePage(ctx context.Context, op OperationContext, in HandlePageInput) (H
 
 **步骤**
 
-1. 解析路由
+1. 解析路由。当前语言下没有名为 docs 的文档且存在已发布文档时，/docs 返回 302 到首篇文档
 2. render 并最终权威校验
 3. 校验成功且 etag 相等才 304，否则完整 200
 4. 不存在或已删除时输出RenderNotFound（404）或410；页面访问统计由浏览器sendBeacon上报，服务端不重复计数
@@ -554,7 +554,7 @@ func HandlePage(ctx context.Context, op OperationContext, in HandlePageInput) (H
 - 授权：permission：anonymous；rule：anonymous
 - 并发：请求缓冲到最终授权完成；不可先写 header
 - 幂等：GET 可重复；statusCode 不缓存安全结论
-- 依赖：`public-site.BuildNavigation`、`public-site.LoadPublishedBundle`、`public-site.ResolvePublicMedia`、`public-site.RewriteInternalLinks`、`public-site.RenderTiptapHTML`、`public-site.RenderTiptapMarkdown`、`public-site.ComposeHTML`、`public-site.BuildBreadcrumbs`、`site-config:readSiteConfig`、`analytics:recordCrawlerAccess`、`site-config:readPublicAppearance`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`
+- 依赖：`public-site.BuildNavigation`、`public-site.LoadPublishedBundle`、`public-site.ResolvePublicMedia`、`public-site.RewriteInternalLinks`、`public-site.RenderTiptapHTML`、`public-site.RenderTiptapMarkdown`、`public-site.ComposeHTML`、`public-site.BuildBreadcrumbs`、`site-config:readSiteConfig`、`analytics:recordCrawlerAccess`、`site-config:readPublicAppearance`、`site-config:readConfigObject`、`localization:readInterfaceCatalog`、`qa:readPublicCapability`
 
 ## public-site.HandleHome
 
@@ -583,7 +583,7 @@ func HandleHome(ctx context.Context, op OperationContext, in HandleHomeInput) (H
 
 **步骤**
 
-1. 先处理站点选择的入口模式，再应用主题首页及站长版式覆盖。旧主题沿用现有首页或直接阅读文档。
+1. 公开问答关闭或不可用时直接进入当前语言的首篇已发布文档，未发布时显示空文档页。问答可用时按入口设置和主题显示内置首页或直接阅读文档。
 2. 读取当前语言可见的公开目录，确定第一篇已发布文档入口；打开首页不调用模型
 3. 提供“拥抱未来 / 使用 Agent 阅读 wiki”和“坚守传统 / 自己阅读 wiki”两种入口，分别前往整页问答与文档，两种跳转均有切换动画并尊重减少动态效果设置
 4. 保留站点品牌、语言、主题与自定义页头链接；无脚本时入口仍可正常跳转，无公开文档时不生成无效阅读链接
@@ -597,7 +597,7 @@ func HandleHome(ctx context.Context, op OperationContext, in HandleHomeInput) (H
 - 授权：permission：anonymous；rule：anonymous
 - 并发：主题配置 revision 绑定 cacheKey
 - 幂等：GET 幂等
-- 依赖：`public-site.BuildNavigation`、`public-site.ComposeHTML`、`site-config:readSiteConfig`、`site-config:readPublicHome`、`public-site.RenderAnnouncement`、`site-config:readConfigObject`、`qa:listPublicSuggestions`、`site-config:readPublicCustomHome`
+- 依赖：`public-site.BuildNavigation`、`public-site.ComposeHTML`、`site-config:readSiteConfig`、`site-config:readPublicHome`、`public-site.RenderAnnouncement`、`site-config:readConfigObject`、`qa:readPublicCapability`、`qa:listPublicSuggestions`
 
 ## public-site.CheckPublication
 

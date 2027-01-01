@@ -204,7 +204,6 @@ body[data-page="home"] .nw-site-header { border-color: transparent; }
   header,
   footer,
   [data-announcement],
-  .nw-lang-hint,
   .nw-sidebar,
   #nw-toc,
   .nw-toc-mobile,
@@ -240,7 +239,7 @@ body[data-page="home"] .nw-site-header { border-color: transparent; }
 .nw-sidebar { view-transition-name: nw-sidebar; }
 .nw-progress { view-transition-name: nw-progress; }
 /* 站标单独过渡：各页都在最左边，切换时原地保持；首页只有图标，进问答页、文档页时站名淡入，不随整条页头闪过。 */
-.nw-brand > img { view-transition-name: nw-brand-mark; }
+.nw-brand > :is(img, svg) { view-transition-name: nw-brand-mark; }
 body:not([data-page="home"]) .nw-brand > span { view-transition-name: nw-brand-name; }
 ::view-transition-group(nw-brand-mark), ::view-transition-group(nw-brand-name), ::view-transition-group(nw-field) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
 ::view-transition-old(nw-field), ::view-transition-new(nw-field) { animation-duration: .5s; }
@@ -488,8 +487,9 @@ body[data-page="home"]:has(> .nw-paths) { background: var(--surface-secondary); 
 .nw-site-header { background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--separator); }
 .nw-header-inner { max-width: 1440px; height: 64px; margin-inline: auto; padding-inline: 1.5rem; gap: .75rem; }
 .nw-brand { font-size: 1.0625rem; line-height: 1.5rem; font-weight: 600; letter-spacing: 0; gap: .625rem; }
-.nw-brand > img:not([src^="data:"]) { height: 2rem; }
-.nw-brand-mark { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 8px; background: var(--nw-brand-mark, var(--accent)); color: var(--accent-foreground); font-size: 1rem; font-weight: 600; line-height: 1; }
+.nw-brand > img { height: 2rem; }
+.nw-brand > svg, .nw-footer-brand > svg { flex-shrink: 0; }
+.nw-footer-brand > svg { width: 1.5rem; height: 1.5rem; }
 #nw-header:not(:has(> .fui-FluentProvider)) { gap: 1rem; font-size: .875rem; }
 
 .nw-reading-layout { max-width: 1440px; margin-inline: auto; padding-inline: 1.5rem; gap: 2.5rem; box-sizing: border-box; }
@@ -533,7 +533,6 @@ body[data-page="home"]:has(> .nw-paths) { background: var(--surface-secondary); 
 .nw-footer-inner, .nw-footer-bottom { max-width: 1440px; padding-inline: 1.5rem; box-sizing: border-box; }
 .nw-footer-inner { align-items: center; padding-block: 1.75rem 1.25rem; }
 .nw-footer-brand { display: inline-flex; align-items: center; gap: .5rem; font-size: .9375rem; line-height: 1.5rem; font-weight: 600; letter-spacing: 0; color: var(--foreground); }
-.nw-footer-brand .nw-brand-mark { width: 1.5rem; height: 1.5rem; border-radius: 6px; font-size: .75rem; }
 .nw-footer-links { font-size: .875rem; line-height: 1.25rem; color: var(--muted); }
 .nw-footer-links a:hover, .nw-footer-bottom a:hover { color: var(--foreground); }
 .nw-footer-bottom { padding-top: 1.25rem; font-size: .8125rem; line-height: 1.25rem; color: var(--muted); }

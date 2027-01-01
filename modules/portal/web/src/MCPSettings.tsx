@@ -1,7 +1,7 @@
 import { Button, HStack, List, ListItem, Text, VStack } from '@ui/kit';
 import { CopyRegular as Copy, KeyRegular as Key, AddRegular as Plus } from '@fluentui/react-icons';
 import { useState } from 'react';
-import { api, confirmAction, ErrorBlock, fmtDateTime, LoadingBlock, Mono, NumberInput, PageDialog, PageHeader, Panel, SelectInput, TextAreaInput, TextInput, useAction, useLoad, t } from '@ui';
+import { api, confirmAction, ErrorBlock, fmtDateTime, LoadingBlock, NumberInput, PageDialog, PageHeader, Panel, SelectInput, TextInput, useAction, useLoad, t } from '@ui';
 
 const path = '/v1/admin/mcp/tokens';
 
@@ -11,20 +11,12 @@ const scopes = () => [
   { value: 'deployment', label: t('读写及部署文件') },
 ];
 
-// 客户端配置里的服务名：用站点地址的主机名，只留字母数字和连字符，客户端都认。
-function clientConfig(token: string): string {
-  const name = location.hostname.replace(/[^A-Za-z0-9-]+/g, '-') || 'nice-wiki';
-  return JSON.stringify({ mcpServers: { [name]: { type: 'http', url: new URL('/mcp', location.origin).toString(), headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
-}
-
 type TokenSummary = { tokenId: string; label: string; scope: string; createdAt: string; expiresAt: string };
 
 export default function MCPSettings() {
   const tokens = useLoad((signal) => api<{ tokens: TokenSummary[] }>(path, { signal }), []);
   const { run, busy } = useAction();
   const [adding, setAdding] = useState(false);
-  const endpoint = new URL('/mcp', window.location.origin).toString();
-  const copy = (value: string) => void run(() => navigator.clipboard.writeText(value), t('已复制'));
   const revoke = async (token: TokenSummary) => {
     if (!await confirmAction({ title: t('撤销 MCP 令牌“{0}”？', token.label), confirmLabel: t('撤销'), tone: 'warning' })) return;
     await run(async () => {
@@ -34,15 +26,6 @@ export default function MCPSettings() {
   };
   return <VStack gap={6} className="max-w-4xl">
     <PageHeader title="MCP" description={t('把你自己的 AI 客户端连接到此 Wiki。')} />
-    <Panel title={t('连接信息')}>
-      <VStack gap={3}>
-        <HStack align="center" hAlign="between" gap={3} wrap="wrap">
-          <Mono>{endpoint}</Mono>
-          <Button label={t('复制地址')} icon={<Copy />} size="sm" variant="secondary" onClick={() => copy(endpoint)} />
-        </HStack>
-        <Text color="secondary">{t('使用 Streamable HTTP，在 Authorization 请求头填写 Bearer 和令牌。')}</Text>
-      </VStack>
-    </Panel>
     <Panel title={t('MCP 令牌')} actions={<Button label={t('生成令牌')} variant="primary" icon={<Plus />} onClick={() => setAdding(true)} />}>
       {tokens.error ? <ErrorBlock error={tokens.error} onRetry={tokens.reload} /> : !tokens.data ? <LoadingBlock lines={2} /> : (
         tokens.data.tokens.length ? <List aria-label={t('MCP 令牌')}>
@@ -77,12 +60,8 @@ function CreateTokenDialog({ onClose, onCreated }: { onClose: () => void; onCrea
     {token ? <VStack gap={4}>
       <Text color="secondary">{t('令牌仅展示一次，请复制到你的 MCP 客户端。')}</Text>
       <TextInput label={t('MCP 令牌')} value={token} isReadOnly onChange={() => {}} />
-      {/* 多数客户端（Cursor、VS Code、Claude Code 的 .mcp.json 等）认这种写法，复制后贴进客户端的 MCP 配置即可。 */}
-      <TextAreaInput label={t('客户端配置')} description={t('地址和令牌都已填好，贴进客户端的 MCP 配置文件即可。')} value={clientConfig(token)} rows={9} isReadOnly onChange={() => {}} />
       <HStack hAlign="end" gap={2}>
         <Button label={t('完成')} onClick={onClose} />
-        <Button label={t('复制配置')} icon={<Copy />}
-          onClick={() => void run(() => navigator.clipboard.writeText(clientConfig(token)), t('已复制'))} />
         <Button label={t('复制令牌')} variant="primary" icon={<Copy />}
           onClick={() => void run(() => navigator.clipboard.writeText(token), t('已复制'))} />
       </HStack>

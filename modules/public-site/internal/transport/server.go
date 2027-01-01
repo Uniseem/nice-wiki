@@ -253,7 +253,7 @@ func BindRoutes(app *Application, anchors platform.TrustAnchors, directory publi
 				w.Header().Set("Content-Type", result.ContentType)
 			}
 			w.Header().Set("Cache-Control", "no-cache")
-			if result.Status == http.StatusMovedPermanently {
+			if result.Location != "" {
 				http.Redirect(w, r, result.Location, result.Status)
 				return
 			}

@@ -13,7 +13,7 @@ type Turn = { turnId: string; createdAt: string; questionPreview: string; answer
 type Citation = { citationId?: string; title?: string; href?: string };
 
 const switches: Record<string, [string, string]> = {
-  enabled: [t('公开问答'), t('打开后访客可以在文档页右下角和独立问答页提问。')],
+  enabled: [t('公开问答'), t('关闭后，访客直接进入首篇已发布文档，问答入口隐藏，推荐问题暂停更新。')],
   compactionEnabled: [t('长对话压缩'), t('对话快占满回答模型的上下文窗口时，把早期内容压缩成摘要；关闭则只带得下的最近消息。')],
 };
 // 表单按这里的先后排列：回答额度、对话压缩与保留期。
@@ -74,6 +74,8 @@ function SuggestionsTab() {
   }, [loaded]);
   if (data.error && !loaded) return <ErrorBlock error={data.error} onRetry={data.reload} />;
   if (!loaded || !draft || !schedule) return <LoadingBlock lines={6} />;
+  const generated = /^生成了 (\d+) 个问题$/.exec(schedule.lastRunNote);
+  const runNote = generated ? t('生成了 {0} 个问题', generated[1]) : schedule.lastRunNote;
   const runText = { never: t('还没运行过'), running: t('运行中'), succeeded: t('成功'), failed: t('失败') }[schedule.lastRunState];
   const move = (index: number, step: number) => {
     const order = loaded.items.map((item) => item.suggestionId);
@@ -112,7 +114,7 @@ function SuggestionsTab() {
         {dirty && <HStack hAlign="end"><Button label={t('保存计划')} variant="primary" isLoading={busy} onClick={() => void update({ schedule: draft }, t('计划已保存'))} /></HStack>}
         <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 border-t border-separator pt-4 text-sm">
           <dt className="text-muted">{t('上次更新')}</dt><dd>{schedule.lastRunAt ? `${fmtDateTime(schedule.lastRunAt)} · ${runText}` : runText}</dd>
-          {schedule.lastRunNote && <><dt className="text-muted">{t('结果')}</dt><dd>{schedule.lastRunNote}</dd></>}
+          {runNote && <><dt className="text-muted">{t('结果')}</dt><dd>{runNote}</dd></>}
           <dt className="text-muted">{t('下次更新')}</dt><dd>{schedule.nextRunAt ? fmtDateTime(schedule.nextRunAt) : t('已关闭自动更新')}</dd>
         </dl>
         <HStack gap={2}>

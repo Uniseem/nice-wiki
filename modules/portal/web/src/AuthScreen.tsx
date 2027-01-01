@@ -99,7 +99,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
       <VStack gap={4} hAlign="center" width={step === 'language' ? "min(100%, 36rem)" : "min(100%, 25rem)"}>
         <HStack gap={2} align="center">
           <SiteMark brand={brand} className="size-9 shrink-0 rounded-lg text-sm" />
-          <Text weight="semibold">{brand.name || 'nice-wiki'}</Text>
+          <Text weight="semibold">{brand.name || 'Fluent Wiki'}</Text>
         </HStack>
         <Card padding={6} width="100%" className="shadow-overlay">
           {step === 'loading' ? <CenteredSpinner /> : step === 'language' ? <LanguagePicker /> : (
@@ -118,7 +118,7 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
                         <HStack gap={2} align="center">
                           <Text type="label">{t('写作语言')}</Text>
                           <Text>{findSiteLanguage(adminLanguage())?.native}</Text>
-                          <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setAdminLanguage('')} />
+                          <Button size="sm" variant="ghost" label={t('更换')} onClick={() => setStep('language')} />
                         </HStack>
                         <Text type="supporting" color="secondary">{t('文档原文使用的语言，也是站点的基准语言；其他语言版本从它翻译。')}</Text>
                       </VStack>
@@ -153,15 +153,13 @@ export function AuthScreen({ onSignedIn, pending }: { onSignedIn: (account: Acco
   );
 }
 
-// 初次进入使用双语标题，语言名称沿用各自的本族语。
+// 标题跟随界面语言，语言名称沿用各自的本族语。
 function LanguagePicker() {
   return (
     <VStack gap={4}>
       <VStack gap={1}>
-        {/* i18n-ignore：设置后台语言之前的固定双语标题 */}
-        <Heading level={2} accessibilityLevel={1}>选择语言 · Choose a language</Heading>
-        {/* i18n-ignore：同上 */}
-        <Text color="secondary">用于后台界面和文档写作 · For the admin and the language you write in</Text>
+        <Heading level={2} accessibilityLevel={1}>{t('选择语言')}</Heading>
+        <Text color="secondary">{t('用于后台界面和文档写作')}</Text>
       </VStack>
       <Grid columns={{ minWidth: 120, max: 3 }} gap={2}>
         {siteLanguages.map((language) => (

@@ -207,22 +207,6 @@
     "id": "Antrean tugas",
     "ar": "قائمة المهام"
   },
-  "使用 Streamable HTTP，在 Authorization 请求头填写 Bearer 和令牌。": {
-    "zh-Hant": "使用 Streamable HTTP，在 Authorization 標頭填入 Bearer 和權杖。",
-    "en": "Use Streamable HTTP with Bearer and the token in the Authorization header.",
-    "ja": "Streamable HTTP を使い、Authorization ヘッダーに Bearer とトークンを設定します。",
-    "ko": "Streamable HTTP를 사용하고 Authorization 헤더에 Bearer와 토큰을 넣으세요.",
-    "fr": "Utilisez Streamable HTTP et placez Bearer suivi du jeton dans l’en-tête Authorization.",
-    "de": "Verwende Streamable HTTP mit Bearer und dem Token im Authorization-Header.",
-    "es": "Usa Streamable HTTP con Bearer y el token en el encabezado Authorization.",
-    "pt": "Use Streamable HTTP com Bearer e o token no cabeçalho Authorization.",
-    "ru": "Используйте Streamable HTTP и укажите Bearer и токен в заголовке Authorization.",
-    "it": "Usa Streamable HTTP con Bearer e il token nell’intestazione Authorization.",
-    "vi": "Dùng Streamable HTTP và điền Bearer cùng mã truy cập trong tiêu đề Authorization.",
-    "th": "ใช้ Streamable HTTP และใส่ Bearer กับโทเค็นในส่วนหัว Authorization",
-    "id": "Gunakan Streamable HTTP dengan Bearer dan token pada header Authorization.",
-    "ar": "استخدم Streamable HTTP واكتب Bearer والرمز في ترويسة Authorization."
-  },
   "例如：产品文档": {
     "zh-Hant": "例如：產品文件",
     "en": "e.g. Product Docs",
@@ -527,22 +511,6 @@
     "id": "Untuk subakun, hubungi admin utama. Dalam mode standar, pengelola server dapat menetapkan kata sandi sementara admin utama melalui NW_ADMIN_RESET_PASSWORD atau berkas sekali pakai data/identity/control/reset-superadmin.txt (izin 0600). Ganti kata sandi saat masuk. Mode ketat menonaktifkan kedua metode pemulihan ini.",
     "ar": "للحسابات الفرعية، تواصل مع المشرف العام. في الوضع العادي، يمكن لمسؤول الخادم تعيين كلمة مرور مؤقتة للمشرف العام باستخدام NW_ADMIN_RESET_PASSWORD أو الملف أحادي الاستخدام data/identity/control/reset-superadmin.txt (الأذونات 0600). يجب تغييرها عند تسجيل الدخول. يعطّل الوضع الصارم طريقتي الاسترداد."
   },
-  "地址和令牌都已填好，贴进客户端的 MCP 配置文件即可。": {
-    "zh-Hant": "位址和權杖都已填好，貼進用戶端的 MCP 設定檔即可。",
-    "en": "The address and token are already filled in; paste this into your client’s MCP configuration file.",
-    "ja": "アドレスとトークンは入力済みです。クライアントの MCP 設定ファイルに貼り付けてください。",
-    "ko": "주소와 토큰이 이미 채워져 있습니다. 클라이언트의 MCP 설정 파일에 붙여 넣으세요.",
-    "fr": "L’adresse et le jeton sont déjà renseignés ; collez ceci dans le fichier de configuration MCP de votre client.",
-    "de": "Adresse und Token sind schon eingetragen; einfach in die MCP-Konfigurationsdatei des Clients einfügen.",
-    "es": "La dirección y el token ya están incluidos; pégalo en el archivo de configuración MCP de tu cliente.",
-    "pt": "O endereço e o token já estão preenchidos; cole isto no ficheiro de configuração MCP do seu cliente.",
-    "ru": "Адрес и токен уже подставлены — вставьте это в файл настроек MCP вашего клиента.",
-    "it": "Indirizzo e token sono già inseriti; incolla questo nel file di configurazione MCP del client.",
-    "vi": "Địa chỉ và mã thông báo đã được điền sẵn; dán vào tệp cấu hình MCP của máy khách.",
-    "th": "กรอกที่อยู่และโทเค็นไว้แล้ว วางลงในไฟล์ตั้งค่า MCP ของไคลเอนต์ได้เลย",
-    "id": "Alamat dan token sudah terisi; tempelkan ke berkas konfigurasi MCP klien Anda.",
-    "ar": "العنوان والرمز مُدرجان بالفعل؛ الصقه في ملف إعداد MCP لدى العميل."
-  },
   "复制令牌": {
     "zh-Hant": "複製權杖",
     "en": "Copy token",
@@ -558,38 +526,6 @@
     "th": "คัดลอกโทเค็น",
     "id": "Salin token",
     "ar": "نسخ الرمز"
-  },
-  "复制地址": {
-    "zh-Hant": "複製網址",
-    "en": "Copy URL",
-    "ja": "URL をコピー",
-    "ko": "주소 복사",
-    "fr": "Copier l’adresse",
-    "de": "Adresse kopieren",
-    "es": "Copiar URL",
-    "pt": "Copiar URL",
-    "ru": "Копировать адрес",
-    "it": "Copia URL",
-    "vi": "Sao chép địa chỉ",
-    "th": "คัดลอกที่อยู่",
-    "id": "Salin alamat",
-    "ar": "نسخ العنوان"
-  },
-  "复制配置": {
-    "zh-Hant": "複製設定",
-    "en": "Copy configuration",
-    "ja": "設定をコピー",
-    "ko": "설정 복사",
-    "fr": "Copier la configuration",
-    "de": "Konfiguration kopieren",
-    "es": "Copiar configuración",
-    "pt": "Copiar configuração",
-    "ru": "Скопировать настройки",
-    "it": "Copia configurazione",
-    "vi": "Sao chép cấu hình",
-    "th": "คัดลอกการตั้งค่า",
-    "id": "Salin konfigurasi",
-    "ar": "نسخ الإعداد"
   },
   "外观": {
     "zh-Hant": "外觀",
@@ -654,22 +590,6 @@
     "th": "เสร็จสิ้นการตั้งค่า",
     "id": "Selesaikan penyiapan",
     "ar": "إنهاء الإعداد"
-  },
-  "客户端配置": {
-    "zh-Hant": "用戶端設定",
-    "en": "Client configuration",
-    "ja": "クライアント設定",
-    "ko": "클라이언트 설정",
-    "fr": "Configuration du client",
-    "de": "Client-Konfiguration",
-    "es": "Configuración del cliente",
-    "pt": "Configuração do cliente",
-    "ru": "Настройка клиента",
-    "it": "Configurazione del client",
-    "vi": "Cấu hình máy khách",
-    "th": "การตั้งค่าไคลเอนต์",
-    "id": "Konfigurasi klien",
-    "ar": "إعداد العميل"
   },
   "密码": {
     "zh-Hant": "密碼",
@@ -1919,22 +1839,6 @@
     "id": "Ini satu-satunya super admin situs; simpan kata sandinya baik-baik.",
     "ar": "هذا هو المدير الأعلى الوحيد للموقع، احفظ كلمة المرور جيدًا."
   },
-  "连接信息": {
-    "zh-Hant": "連線資訊",
-    "en": "Connection details",
-    "ja": "接続情報",
-    "ko": "연결 정보",
-    "fr": "Informations de connexion",
-    "de": "Verbindungsdaten",
-    "es": "Datos de conexión",
-    "pt": "Dados de conexão",
-    "ru": "Данные подключения",
-    "it": "Dati di connessione",
-    "vi": "Thông tin kết nối",
-    "th": "ข้อมูลการเชื่อมต่อ",
-    "id": "Informasi koneksi",
-    "ar": "معلومات الاتصال"
-  },
   "退出失败": {
     "zh-Hant": "登出失敗",
     "en": "Sign-out failed",
@@ -2078,5 +1982,37 @@
     "th": " (ยังไม่เสร็จ)",
     "id": " (belum)",
     "ar": " (غير مكتمل)"
+  },
+  "选择语言": {
+    "zh-Hant": "選擇語言",
+    "en": "Choose a language",
+    "ja": "言語を選択",
+    "ko": "언어 선택",
+    "fr": "Choisir une langue",
+    "de": "Sprache auswählen",
+    "es": "Elegir idioma",
+    "pt": "Escolha um idioma",
+    "ru": "Выберите язык",
+    "it": "Scegli una lingua",
+    "vi": "Chọn ngôn ngữ",
+    "th": "เลือกภาษา",
+    "id": "Pilih bahasa",
+    "ar": "اختر لغة"
+  },
+  "用于后台界面和文档写作": {
+    "zh-Hant": "用於後台介面和文件寫作",
+    "en": "For the admin interface and the documents you write",
+    "ja": "管理画面とドキュメントの作成に使用します",
+    "ko": "관리 화면과 문서 작성에 사용할 언어입니다",
+    "fr": "Pour l’interface d’administration et la rédaction des documents",
+    "de": "Für die Verwaltungsoberfläche und zum Schreiben von Dokumenten",
+    "es": "Para la administración y la redacción de documentos",
+    "pt": "Para a interface de administração e a redação dos documentos",
+    "ru": "Для интерфейса управления и написания документов",
+    "it": "Per il pannello di amministrazione e la scrittura dei documenti",
+    "vi": "Dùng cho giao diện quản trị và soạn tài liệu",
+    "th": "ใช้สำหรับหน้าผู้ดูแลระบบและการเขียนเอกสาร",
+    "id": "Untuk antarmuka admin dan penulisan dokumen",
+    "ar": "لواجهة الإدارة وكتابة المستندات"
   }
 }
