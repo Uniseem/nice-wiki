@@ -9,30 +9,30 @@
 在一个空目录下载编排文件。使用 Docker Compose 2.17 或更新版本。下面的命令会下载对应架构的发布文件，核对 SHA-256，再构建镜像。
 
 ```sh
-curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.1/compose.yaml
+curl -fLO https://github.com/Uniseem/nice-wiki/releases/download/v2.0.2/compose.yaml
 docker compose up -d --build --wait
 docker compose ps
 ```
 
-在源码仓库根目录执行同一条启动命令会编译当前源码。使用发布页的 `nice-wiki-v2.0.1-docker.tar.gz` 时，解压后在包含 `compose.yaml` 的目录执行即可。已拉取或导入镜像时，用 `docker compose up -d --no-build --pull never --wait`。
+在源码仓库根目录执行同一条启动命令会编译当前源码。使用发布页的 `nice-wiki-v2.0.2-docker.tar.gz` 时，解压后在包含 `compose.yaml` 的目录执行即可。已拉取或导入镜像时，用 `docker compose up -d --no-build --pull never --wait`。
 
 ## Docker 命令行
 
-以 v2.0.1 为例，下载 [Docker 安装包](https://github.com/Uniseem/nice-wiki/releases/download/v2.0.1/nice-wiki-v2.0.1-docker.tar.gz)，在空目录中执行以下命令。
+以 v2.0.2 为例，下载 [Docker 安装包](https://github.com/Uniseem/nice-wiki/releases/download/v2.0.2/nice-wiki-v2.0.2-docker.tar.gz)，在空目录中执行以下命令。
 
 ```sh
-tar -xzf nice-wiki-v2.0.1-docker.tar.gz
-docker build -t ghcr.io/uniseem/nice-wiki:v2.0.1 .
+tar -xzf nice-wiki-v2.0.2-docker.tar.gz
+docker build -t ghcr.io/uniseem/nice-wiki:v2.0.2 .
 docker run -d --name nice-wiki --restart unless-stopped \
   -p 127.0.0.1:8080:8080 -v nice-wiki-data:/data \
-  ghcr.io/uniseem/nice-wiki:v2.0.1
+  ghcr.io/uniseem/nice-wiki:v2.0.2
 ```
 
-也可以先用 `docker pull ghcr.io/uniseem/nice-wiki:v2.0.1` 获取镜像，或下载匹配架构的离线镜像及 `SHA256SUMS`。导入后直接执行上面的 `docker run`。
+也可以从 [v2.0.2 发布页](https://github.com/Uniseem/nice-wiki/releases/tag/v2.0.2) 下载对应架构的离线镜像及 `SHA256SUMS`，校验并导入后执行上面的 `docker run`。命令中的 `ghcr.io/uniseem/nice-wiki:v2.0.2` 是本地镜像标签。
 
 ```sh
 # ARM64 将 amd64 换成 arm64
-image=nice-wiki-v2.0.1-linux-amd64.docker.tar.gz
+image=nice-wiki-v2.0.2-linux-amd64.docker.tar.gz
 grep "  $image$" SHA256SUMS | sha256sum -c -
 docker load -i "$image"
 ```
@@ -60,7 +60,7 @@ NW_PORT=8090
 
 ## 超级管理员密码恢复
 
-**先确认版本。** v2.0.0 和 v2.0.1 的程序和编排只支持下面的一次性文件。使用两种模式需要同时更新程序和编排。用当前源码时，在仓库根目录执行 `docker compose up -d --build --wait`。已有站点先按下文停机备份，沿用原数据卷，确认 `compose.yaml` 向容器传递了 `NW_ADMIN_MODE` 和 `NW_ADMIN_RESET_PASSWORD`。运行以下命令应看到 `-admin-mode string`。
+**先确认版本。** v2.0.0 和 v2.0.1 的程序和编排只支持下面的一次性文件。从 v2.0.2 起，使用两种模式需要同时更新程序和编排。用当前源码时，在仓库根目录执行 `docker compose up -d --build --wait`。已有站点先按下文停机备份，沿用原数据卷，确认 `compose.yaml` 向容器传递了 `NW_ADMIN_MODE` 和 `NW_ADMIN_RESET_PASSWORD`。运行以下命令应看到 `-admin-mode string`。
 
 ```sh
 docker compose exec -T nice-wiki nice-wiki --help 2>&1 | grep -F -- '-admin-mode'
@@ -122,7 +122,7 @@ docker compose exec -T nice-wiki sh -ec '
 ## 数据、升级与排查
 
 - 数据库、正文和密钥都在 `/data`，默认卷名为 `nice-wiki-data`。两种方式可共用这个卷，切换前先停止旧容器。第二个站点要指定另一个 `NW_VOLUME` 及宿主机端口，使用不同的 Compose 项目名。挂载已有单文件数据目录时，容器用户 `10001:10001` 要有读写权限。历史分服务版的卷不能直接混用。
-- 升级前停机备份整个卷。将 `NW_VERSION` 设为目标版本，在发布版编排目录执行 `docker compose up -d --build --wait`。用 Docker 命令行时，先 `docker stop -t 45 nice-wiki`、`docker rm nice-wiki`，再用新镜像挂载原卷。不要执行 `docker compose down -v`，它会删除站点卷。
+- 升级前停机备份整个卷。用目标版本的 `compose.yaml` 替换旧编排，保留原来的 `.env` 并检查其中的 `NW_VERSION`，在发布版编排目录执行 `docker compose up -d --build --wait`。用 Docker 命令行时，先 `docker stop -t 45 nice-wiki`、`docker rm nice-wiki`，再用新镜像挂载原卷。不要执行 `docker compose down -v`，它会删除站点卷。
 - 备份示例在下方。归档含密钥，请妥善保管。回退版本时同时恢复对应备份，解压到空卷并保留文件属主。
 
 ```sh

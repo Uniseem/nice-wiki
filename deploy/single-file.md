@@ -9,7 +9,7 @@
 以 Linux amd64 为例，先核对摘要，再启动。将示例版本号换成实际下载的版本。
 
 ```sh
-artifact=nice-wiki-v2.0.1-linux-amd64
+artifact=nice-wiki-v2.0.2-linux-amd64
 grep "  ${artifact}$" SHA256SUMS | sha256sum -c -
 chmod +x "./$artifact"
 "./$artifact" --listen 127.0.0.1:8080 --data-dir ./nice-wiki-data
@@ -67,7 +67,7 @@ systemctl start nice-wiki
 
 ## 选择超级管理员恢复模式
 
-v2.0.0 和 v2.0.1 支持下文的一次性文件。模式开关和环境变量需要包含此功能的程序。使用当前源码时先运行 `make single`，在 `./bin/nice-wiki --help` 中确认有 `-admin-mode`。容器用户参阅 [Docker 部署](docker.md#超级管理员密码恢复)。
+v2.0.0 和 v2.0.1 支持下文的一次性文件。模式开关和环境变量从 v2.0.2 起可用。使用当前源码时先运行 `make single`，在 `./bin/nice-wiki --help` 中确认有 `-admin-mode`。容器用户参阅 [Docker 部署](docker.md#超级管理员密码恢复)。
 
 - **便捷模式**为默认选项，无需配置。也可显式指定 `--admin-mode standard`。忘记密码时可用一次性文件或部署环境变量恢复。
 - **严格模式**可在启动命令中加 `--admin-mode strict`，或向运行进程传入 `NW_ADMIN_MODE=strict`。使用上面的 systemd 服务时，在 `[Service]` 下加入 `Environment=NW_ADMIN_MODE=strict`，执行 `sudo systemctl daemon-reload && sudo systemctl restart nice-wiki`。

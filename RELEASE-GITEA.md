@@ -1,6 +1,6 @@
 # 发版
 
-在[个人 Gitea](https://gitea.anylocate.cc/Uniseem/nice-wiki/actions) 选择 `main`，设置 `release_tag` 为本次版本标签。推送受保护的版本标签也会启动发版。使用同一提交构建。日常推送不发版。
+在[个人 Gitea](https://gitea.anylocate.cc/Uniseem/nice-wiki/actions) 选择 `main`，设置 `release_tag` 为本次版本标签。本仓库的发版工作流需要手动触发。先核对两端的 main 与标签指向同一提交，普通推送和推送标签都不会构建发布附件。
 
 ## macOS
 
