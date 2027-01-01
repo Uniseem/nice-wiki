@@ -1,5 +1,7 @@
 # 贡献指南
 
+使用或安装遇到问题时，可以先查阅 [Wiki](https://fluent.anylocate.cc/) 和[故障排查指南](https://fluent.anylocate.cc/zh-Hans/operations/troubleshooting)。开发环境与模块职责见[开发文档](docs/README.md)。
+
 ## 提 Issue、认领、提交 PR
 
 1. 在 [Issues](https://github.com/Uniseem/nice-wiki/issues) 搜索相关讨论，再提交 [问题报告或功能提案](https://github.com/Uniseem/nice-wiki/issues/new/choose)。问题报告请附版本、操作步骤、预期和实际结果。功能提案请写清使用场景和验收条件。涉及产品行为、数据格式或跨模块接口时，先在 Issue 确认范围。
@@ -22,7 +24,7 @@ make single
 | 改动 | 提交前的验证 |
 | --- | --- |
 | Go | `make build`。在受影响模块运行已有的 `go test ./...`，并从实际入口验证改动 |
-| 前端 | `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`。界面使用 `libs/platform/web/ui/kit` 的自建组件，检查明暗两套、常用窗口尺寸与相关状态 |
+| 前端 | `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`。界面使用 `libs/platform/web/ui/kit` 封装的 Fluent UI React v9 组件，检查明暗两套、常用窗口尺寸与相关状态 |
 | HTTP、事件或公共合同 | 先改对应 `contracts/`，再运行 `make gen`、`make docs`、`make check`，一并提交生成结果 |
 | 文档 | `make check` |
 | 所有提交 | 暂存改动后运行 `make privacy` 和 `git diff --cached --check` |
@@ -33,4 +35,4 @@ make single
 - HTTP 以模块的 OpenAPI 为准。模块间通过版本化 API 和事件协作。公共机制在 `libs/platform`，授权在服务端校验。正文文件是权威数据，区块 ID 保持稳定，格式变更须处理已有数据的迁移。
 - 生成目录由工具更新。Go、pnpm 依赖通过对应工具更新锁文件。引入第三方源码时核对许可和版本，在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 记录来源。
 - 复现和截图使用测试数据，提交前清理密钥、凭据、访客信息和机器路径。GitHub 提交邮箱使用账号的代用邮箱。
-- PR 写清改动和已运行的验证，有数据迁移、配置变化或发布行为变化时补操作说明。维护者根据 Issue 的验收条件、评审反馈和 CI 结果合并。版本标签和发布由维护者处理，见[发布流程](deploy/single-file.md)。
+- PR 写清改动和已运行的验证，有数据迁移、配置变化或发布行为变化时补操作说明。维护者根据 Issue 的验收条件、评审反馈和 CI 结果合并。版本标签和发布由维护者处理，见[发布流程](RELEASE-GITEA.md)。

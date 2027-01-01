@@ -1,6 +1,17 @@
-# 分服务部署编排
+# Fluent Wiki 部署指南
 
-当前发布支持[单文件部署](single-file.md)和[单容器 Docker 与 Compose](docker.md)。新版编排位于仓库根目录的 `compose.yaml`。本页保留分服务开发和历史 Docker 部署说明。决策见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)，运维要求见 [部署与运维](../docs/operations.md)。
+[安装方式对比](https://fluentwiki.anylocate.cc/zh-Hans/deploy/) · [完整安装手册](https://fluent.anylocate.cc/zh-Hans/deployment) · [下载最新版](https://github.com/Uniseem/nice-wiki/releases/latest)
+
+| 环境 | 部署方式 |
+| --- | --- |
+| 已安装 Docker | [Docker Compose](docker.md#docker-compose) 或 [Docker 单容器](docker.md#docker-命令行) |
+| Linux 或 macOS | [下载和运行单文件版](single-file.md#安装) |
+| 无法联网的 Linux 主机 | [导入离线镜像](https://fluent.anylocate.cc/zh-Hans/deployment/offline) |
+| 迁移或升级已有站点 | [备份与恢复](https://fluent.anylocate.cc/zh-Hans/operations/backup) · [升级与回退](https://fluent.anylocate.cc/zh-Hans/operations/upgrade) |
+
+## 历史分服务部署编排
+
+以下内容仅供维护旧的分服务部署时参考。当前版本使用根目录的 [compose.yaml](../compose.yaml) 从源码构建，或从 [GitHub Releases](https://github.com/Uniseem/nice-wiki/releases/latest) 下载独立编排文件。新站请按上表安装。部署方式的演变见 [ADR0005](../docs/adr/0005-engineering-and-deployment.md)。
 
 - `docker-compose.yml`、各域 `modules/*/Dockerfile`：由 `scripts/gen_deploy.py` 生成，不要手改。
 - `release/`：历史 Docker 发布包的编排（拉取 ghcr.io 镜像）、说明和镜像规格 `images.tsv`，同样由 `scripts/gen_deploy.py` 生成。
@@ -9,7 +20,7 @@
 - `init-secrets.sh`：首次部署生成各服务的签名密钥（写入 `deploy/secrets`，已被 git 忽略）。
 - `backup.sh` / `restore.sh`：整站停机备份与恢复（含全部卷，恢复用）；日常也可在后台“备份与恢复”页在线创建 tar.gz 备份（data-protection 读取各服务数据卷：先依次快照全部 SQLite 库，再复制文件，库里引用的文件一定在；不暂停写入，各库不是同一时点，备份中的保存/发布可能只进一部分。默认不含密钥，超管可勾选包含），恢复用 `restore-archive.sh <tar.gz>`。迁移服务器等需要严格一致时用 `backup.sh`。
 
-## 使用已有 Docker 发布包
+### 使用已有 Docker 发布包
 
 历史版本的 `nice-wiki-<版本>-linux-<amd64|arm64>.tar.gz` 解压后使用对应 ghcr.io 镜像。
 
@@ -21,7 +32,7 @@ docker compose -f deploy/docker-compose.yml up -d
 
 升级和其他说明见发布包里的 `README.md`（即本目录的 `release/README.md`）。
 
-## 从源码构建部署
+### 从源码构建部署
 
 需要 Go（生成密钥用）和足够内存（在服务器上编译 16 个镜像）。首次部署（需要用户当次同意才能在服务器上执行）：
 
@@ -40,7 +51,7 @@ docker compose -f deploy/docker-compose.yml up -d
 
 备份必须连同 `deploy/secrets` 一起保管，没有密钥无法恢复。
 
-## 放在 Cloudflare 后面（小黄云）
+### 放在 Cloudflare 后面（小黄云）
 
 在部署机的 `deploy/caddy/conf.d/` 下放两个本地文件（不进 git），并把 Cloudflare 源站证书放到 `deploy/secrets/tls/origin.pem`、`origin.key`：
 

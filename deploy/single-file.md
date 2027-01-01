@@ -1,5 +1,7 @@
 # 单文件部署与发布
 
+[Linux 安装](https://fluent.anylocate.cc/zh-Hans/deployment/linux) · [macOS 安装](https://fluent.anylocate.cc/zh-Hans/deployment/macos) · [长期运行与维护](https://fluent.anylocate.cc/zh-Hans/deployment/production-ops)
+
 ## 安装
 
 从 [GitHub Releases](https://github.com/Uniseem/nice-wiki/releases/latest) 下载匹配系统和架构的 `nice-wiki-<版本>-<系统>-<架构>` 及 `SHA256SUMS`。发布目标为 Linux x86-64（`linux-amd64`）、Linux ARM64（`linux-arm64`）、Apple 芯片 Mac（`darwin-arm64`）和 Intel Mac（`darwin-amd64`）。也可以使用 [Docker 和 Docker Compose](docker.md)。AI 问答需要内核开启 Landlock（5.13 起，Debian 12+、Ubuntu 22.04+ 默认开启），问答进程靠它限制为只读文档目录，内核不支持时问答会失败，其余功能不受影响。
@@ -81,7 +83,4 @@ sudo -u nice-wiki sh -c "umask 077 && echo '新密码' > /var/lib/nice-wiki/data
 
 ## 维护者发版
 
-1. 从 `main` 的待发布提交本地运行 `make build`、`make check` 和 `pnpm typecheck`。用独立测试目录启动，检查初始化、文档和本次变化的功能。
-2. 在已检查的提交上创建带中文说明的附注标签，同步主分支及标签。用本机的 Apple 芯片 Mac 构建 `nice-wiki-<版本>-darwin-arm64`，检查启动和升级，创建同名 GitHub 发布草稿并上传该文件。
-3. 手动运行 GitHub Actions 的“发版”工作流，填写标签及本机 Mac 文件的 SHA-256。工作流核对草稿中的文件，构建 Intel Mac、Linux amd64 和 arm64 的可执行文件、离线镜像和 Compose 编排，推送 GHCR 双架构镜像，发布草稿并更新 `latest`。
-4. 确认发布版显示预期标签和附件。旧版本继续用各自发布页的文档升级。
+构建平台、发布流程和附件校验见[发版指南](../RELEASE-GITEA.md)。

@@ -1,12 +1,14 @@
-# 文档总索引
+# Fluent Wiki 开发文档
 
-当前工作先看 [STATUS.md](../STATUS.md)；[全站代码审查与修复清单](review-2026-10-22.md) 汇总当前 20 项待修问题、实现位置和修复验收。
+[官网](https://fluentwiki.anylocate.cc/) · [使用手册](https://fluent.anylocate.cc/) · [安装与升级](../deploy/README.md) · [贡献指南](../CONTRIBUTING.md)
+
+当前功能和开发进度见 [STATUS.md](../STATUS.md)。早期审查记录见 [2026 年 10 月的代码审查清单](review-2026-10-22.md)。
 
 ## 阅读顺序
 
 1. [全局需求](requirements.md)：功能目标、边界和不变量。
 2. [总架构](architecture.md)：独立服务、数据权威和部署约束。
-3. [服务地图](service-map.md)：十五域与模块入口。
+3. [服务地图](service-map.md)：13 个业务模块的职责和入口。
 4. [公共协议](protocols.md)、[数据与一致性](consistency.md)、[依赖图](dependencies.md)、[安全与隐私](security.md)：共同规则。
 5. [界面装配](frontend.md)、[部署与运维](operations.md)：跨模块交付方式；公开站外观（皮肤）的包结构见 [外观包标准](theme-standard.md)。
 6. [文档标准](documentation-standard.md)、[结构契约](structure/README.md)、[函数登记规则](structure/functions.md)：精确到未来文件和函数的要求。

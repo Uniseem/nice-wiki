@@ -1,5 +1,7 @@
 # Docker 与 Docker Compose
 
+[Compose 图文教程](https://fluent.anylocate.cc/zh-Hans/deployment/docker-compose) · [单容器教程](https://fluent.anylocate.cc/zh-Hans/deployment/docker) · [离线部署](https://fluent.anylocate.cc/zh-Hans/deployment/offline)
+
 一个 Linux 容器包含后台、公开站和全部业务模块，支持 x86-64 和 ARM64。准备好 Docker 后，任选一种方式启动。第一次打开 [后台](http://127.0.0.1:8080/admin) 注册管理员并初始化。请在向其他人开放端口之前完成注册。
 
 ## Docker Compose
@@ -16,7 +18,7 @@ docker compose ps
 
 ## Docker 命令行
 
-下载 [发布页](https://github.com/Uniseem/nice-wiki/releases/latest) 的 Docker 安装包，解压到空目录。下面以 v2.0.1 为例。
+以 v2.0.1 为例，下载 [Docker 安装包](https://github.com/Uniseem/nice-wiki/releases/download/v2.0.1/nice-wiki-v2.0.1-docker.tar.gz)，在空目录中执行以下命令。
 
 ```sh
 tar -xzf nice-wiki-v2.0.1-docker.tar.gz
