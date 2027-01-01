@@ -45,7 +45,7 @@ make single
 
 生成的 `nice-wiki` 可执行文件包含后台和公开站，运行时无需 Node.js 或 Python。启动后访问 [后台](http://127.0.0.1:8080/admin)。仓库、可执行文件和容器镜像沿用 `nice-wiki` 名称。
 
-忘记管理员密码时，请按部署方式查看 [Docker 恢复步骤](deploy/docker.md#超级管理员密码恢复)或[单文件恢复步骤](deploy/single-file.md#忘记超级管理员密码)。启用严格模式前请阅读[恢复模式说明](deploy/single-file.md#选择超级管理员恢复模式)。
+忘记超级管理员密码时，请按部署方式查看 [Docker 恢复步骤](deploy/docker.md#超级管理员密码恢复)或[单文件恢复步骤](deploy/single-file.md#忘记超级管理员密码)。启用严格模式前请阅读[恢复模式说明](deploy/single-file.md#选择超级管理员恢复模式)。
 
 ## 参与开发
 

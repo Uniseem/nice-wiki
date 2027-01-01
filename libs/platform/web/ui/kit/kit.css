@@ -16,3 +16,11 @@
     outline-offset: 2px;
   }
 }
+
+/* 长菜单在小窗口内滚动，保留键盘导航和子菜单定位。 */
+.fui-MenuPopover {
+  max-height: calc(100dvh - 1rem);
+  max-width: calc(100vw - 1rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
